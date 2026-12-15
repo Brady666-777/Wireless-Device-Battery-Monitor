@@ -18,12 +18,16 @@
 //! The receiver also pushes unrelated 13 frames and can echo the request (all-zero payload); both
 //! are skipped. A dozing keyboard leaves the first request unanswered, so it is resent every
 //! 1.3 s within one 4 s deadline. The same receiver ids are used by keyboards that do not speak
-//! this protocol (the Redragon K673 ignores it, and every request wakes it), so a receiver that has
+//! the 0x4A protocol (some models ignore it, and every request wakes them), so a receiver that has
 //! never answered is asked less and less often once it has stayed silent for 5 minutes (5, 10, 20,
 //! 40 minutes, then hourly). While a keyboard that has answered sleeps, the app shows it asleep
 //! with its last level; it is then asked at most every ASLEEP_QUERY_EVERY. A request starts a
 //! keyboard's sleep timer over (#954), so while nobody has used the PC for USER_AWAY a keyboard that
 //! has answered isn't asked at all, and its last level is shown dimmed.
+//! The Redragon UCAL K673 PRO instead pushes a checksummed 0x0A/0x05 battery notification
+//! after the read-only 0x05 identity request. Its owner captured levels 100, 99 and 98 %
+//! and cable flag bit 0x10 on the 3554:FA09 / FF02:0002 receiver.
+//!
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -53,14 +57,17 @@ const REPORT: u8 = 0x13;
 const CMD_IDENTITY: u8 = 0x05;
 const CMD_BATTERY: u8 = 0x4A;
 const LEN: usize = 20;
+const K673_MODEL: [u8; 6] = [0x03, 0, 0, 0, 0, 0xBA];
+const K673_ID: (u16, u16) = (0x3554, 0xFA09);
 /// Models the BY device-info reply names, on receivers that many keyboards share: ((VID, PID),
 /// the receiver's USB product name, the reply's six model bytes, the keyboard's name).
-const MODELS: [((u16, u16), &str, [u8; 6], &str); 4] = [
+const MODELS: [((u16, u16), &str, [u8; 6], &str); 5] = [
     ((0x41E4, 0x2001), "MCHOSE 2.4G Wireless", [0x03, 0, 0, 0, 0x03, 0x35], "MCHOSE G75 PRO V2"), // #892
     ((0x3554, 0xFA09), "2.4G Wireless Receiver", [0x03, 0, 0, 0, 0x03, 0x1A], "Cyberlynx RX75 Pro"), // #891
     // MCHOSE model codes from M HUB's keyboardPwds table (command 0x05), as in the original C++.
     ((0x05AC, 0x024F), "2.4G Wireless Receiver", [0x03, 0, 0, 0, 0x00, 0x77], "MCHOSE K99"),
     ((0x05AC, 0x024F), "2.4G Wireless Receiver", [0x03, 0, 0, 0, 0x01, 0xDF], "MCHOSE K99 V2"),
+    (K673_ID, "2.4G Wireless Receiver", K673_MODEL, "Redragon UCAL K673 PRO"),
 ];
 const IDENTITY_RETRY: Duration = Duration::from_secs(5 * 60);
 const DEADLINE_MS: u64 = 4000;
@@ -134,6 +141,61 @@ pub fn decode(r: &[u8]) -> Option<(i32, bool)> {
         return None;
     }
     Some((level as i32, r[6] >> 4 == 1))
+}
+
+/// K673 sends a status notification, not a 0x4A reply. Other 0x0A subtypes are unrelated.
+fn decode_k673(r: &[u8]) -> Option<(i32, bool)> {
+    if r.len() != LEN || !r.starts_with(&[REPORT, 0x0A, 1, 0, 4, 5])
+        || r[19] != sum(&r[..19]) || r[6] > 100
+    {
+        return None;
+    }
+    Some((i32::from(r[6]), r[7] & 0x10 != 0))
+}
+
+/// Keep identity and battery frames in the same read loop, since a battery notification
+/// may arrive directly after the identity reply, or before it. Do not identify a keyboard
+/// by the shared receiver ID alone.
+fn query_k673(d: &HidDev, known: bool) -> (Option<[u8; 6]>, Option<(i32, bool)>) {
+    let end = Deadline::in_ms(DEADLINE_MS);
+    let identify_end = Deadline::in_ms(600);
+    let mut next_send = Deadline::in_ms(0);
+    let mut model = known.then_some(K673_MODEL);
+    let mut battery = None;
+    d.flush();
+    while !end.passed() {
+        if model.is_none() && identify_end.passed() {
+            break;
+        }
+        if next_send.passed() {
+            if !d.write(&frame(CMD_IDENTITY, 1)) {
+                break;
+            }
+            next_send = Deadline::in_ms(RESEND_MS);
+        }
+        let wait = next_send.left_ms().min(end.left_ms())
+            .min(if model.is_none() { identify_end.left_ms() } else { u32::MAX }).max(1);
+        let started = Instant::now();
+        match d.read(wait) {
+            Some(r) => {
+                if let Some(m) = decode_model(&r) {
+                    model = Some(m);
+                    if m != K673_MODEL {
+                        return (model, None);
+                    }
+                }
+                if let Some(b) = decode_k673(&r) {
+                    battery = Some(b);
+                }
+                if model == Some(K673_MODEL) && battery.is_some() {
+                    return (model, battery);
+                }
+            }
+            None if started.elapsed().as_millis() + 20 < wait as u128 => break,
+            None => {}
+        }
+    }
+    (model, None)
 }
 
 fn query(d: &HidDev) -> Option<(i32, bool)> {
@@ -288,11 +350,35 @@ pub fn poll(ctx: &mut PollContext) {
         }
         let found = colls.iter().find_map(|c| {
             let d = HidDev::open(c)?;
+            let product = hid::product_string(c);
+            let id = (vid, pid);
+            if id == K673_ID && product.trim().eq_ignore_ascii_case("2.4G Wireless Receiver")
+                && (c.iface, c.page(), c.in_len() as usize, c.out_len() as usize) == (1, 0xFF02, LEN, LEN)
+            {
+                let cached = with(id, |s| s.identity.as_ref()
+                    .filter(|i| i.path == c.path).and_then(|i| i.model));
+                if cached.is_none() || cached == Some(K673_MODEL) {
+                    let (identified, battery) = query_k673(&d, cached == Some(K673_MODEL));
+                    if let Some(model) = identified {
+                        with(id, |s| {
+                            s.identity = Some(Identity {
+                                path: c.path.clone(),
+                                model: Some(model),
+                                retry_at: Instant::now() + IDENTITY_RETRY,
+                            });
+                        });
+                        if model == K673_MODEL {
+                            return battery.map(|b| (b, product, Some(model)));
+                        }
+                    }
+                }
+            }
             let battery = query(&d)?;
-            Some((c, d, battery))
+            let model = receiver_model(c, &d, &product);
+            Some((battery, product, model))
         });
         let now = Instant::now();
-        let Some((c, d, (level, charging))) = found else {
+        let Some(((level, charging), product, model)) = found else {
             with((vid, pid), |s| {
                 if s.answered {
                     s.silent = true;
@@ -313,8 +399,6 @@ pub fn poll(ctx: &mut PollContext) {
         with((vid, pid), |s| {
             *s = State { answered: true, identity: s.identity.take(), before: s.before, ..Default::default() };
         });
-        let product = hid::product_string(c);
-        let model = receiver_model(c, &d, &product);
         let (percent, measured_at) = with((vid, pid), |s| {
             let shown = shown_level(level, charging, s.before);
             if !charging || level == 100 {
@@ -399,6 +483,56 @@ mod tests {
         assert_eq!(decode_model(&response), None); // checksum
         response[19] = 0x5F;
         assert_eq!(name(product, id, decode_model(&response)), "AULA wireless keyboard");
+    }
+
+    fn k673_report(level: u8, flags: u8, subtype: u8) -> [u8; LEN] {
+        let mut r = [0u8; LEN];
+        r[..8].copy_from_slice(&[0x13, 0x0A, 1, 0, 4, subtype, level, flags]);
+        r[19] = sum(&r[..19]);
+        r
+    }
+
+    #[test]
+    fn k673_hardware_capture() {
+        let identity = [0x13, 0x05, 1, 0, 0x0A, 3, 0, 0, 0, 0, 0xBA, 0, 0, 0x10, 0, 0, 0, 0, 0, 0xF0];
+        assert_eq!(decode_model(&identity), Some(K673_MODEL));
+        assert_eq!(name("2.4G Wireless Receiver", K673_ID, decode_model(&identity)), "Redragon UCAL K673 PRO");
+        assert_ne!(name("2.4G Wireless Receiver", K673_ID, None), "Redragon UCAL K673 PRO");
+        assert_ne!(name("2.4G Wireless Receiver", (0x3554, 0xFB40), Some(K673_MODEL)), "Redragon UCAL K673 PRO");
+        assert_eq!(frame(CMD_IDENTITY, 1)[19], 0x19);
+        for (level, checksum) in [(100, 0x8C), (99, 0x8B), (98, 0x8A)] {
+            let r = k673_report(level, 1, 5);
+            assert_eq!(r[19], checksum);
+            assert_eq!(decode_k673(&r), Some((i32::from(level), false)));
+            assert_eq!(decode(&r), None);
+        }
+        for flags in [0x10, 0x11] {
+            assert_eq!(decode_k673(&k673_report(100, flags, 5)), Some((100, true)));
+        }
+        assert_eq!(decode_k673(&k673_report(100, 0, 5)), Some((100, false)));
+    }
+
+    #[test]
+    fn k673_literal_wire_frames() {
+        // Raw input reports from the owner's cable insertion/removal capture.
+        let charging = [0x13, 0x0A, 1, 0, 4, 5, 0x64, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x9C];
+        let unplugged = [0x13, 0x0A, 1, 0, 4, 5, 0x64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x8B];
+        assert_eq!(decode_k673(&charging), Some((100, true)));
+        assert_eq!(decode_k673(&unplugged), Some((100, false)));
+        // A syntactically valid zero level is not confused with an unrelated subtype.
+        assert_eq!(decode_k673(&k673_report(0, 1, 5)), Some((0, false)));
+    }
+
+    #[test]
+    fn k673_invalid_reports() {
+        assert_eq!(decode_k673(&k673_report(0, 0, 7)), None);
+        assert_eq!(decode_k673(&k673_report(101, 1, 5)), None);
+        let mut r = k673_report(98, 1, 5);
+        assert_eq!(decode_k673(&r[..19]), None);
+        r[19] ^= 1;
+        assert_eq!(decode_k673(&r), None);
+        assert_eq!(decode_k673(&frame(CMD_IDENTITY, 1)), None);
+        assert_eq!(decode_k673(&request(1)), None);
     }
 
     fn reply(cmd: u8, b2: u8, b3: u8, level: u8, state: u8, with_sum: bool) -> Vec<u8> {

@@ -64,6 +64,9 @@ fn keyboard_name(pid: u16) -> Option<&'static str> {
         0x1B06 => "ROG Falchion RX Low Profile",
         // Seen in the pair list by its owner, read by v2.1.1's generic keyboard read (#1094).
         0x1E5D => "ROG Strix Morph 96 Wireless",
+        // The retail Morph 96 Wireless (ROG 术士98) reports its own id in the pair list next to a
+        // Keris II Origin; its owner read the level at byte 6 like the other OMNI keyboards (#1284).
+        0x1CEA => "ROG Strix Morph 96 Wireless",
         _ => return None,
     })
 }
@@ -201,7 +204,48 @@ fn status(base: DeviceStatus, a: Option<Answer>) -> Option<DeviceStatus> {
     }
 }
 
+/// The Strix Scope RX TKL Wireless Deluxe has its own dongle with one 65-byte vendor collection
+/// and no pair list: the keyboard request goes out with report id 0 and the reply has the Omni
+/// layout (level at byte 6, charging at byte 9). Read on hardware by its owner (#1275).
+const OWN_PID: u16 = 0x1A07;
+
+fn decode_own_dongle(r: &[u8]) -> Option<Answer> {
+    if r.first() != Some(&0) || r.len() < 10 {
+        return None;
+    }
+    if is_error(r) {
+        return Some(Answer::Asleep);
+    }
+    (r[1..3] == [0x12, 0x01] && r[6] <= 100).then(|| Answer::Battery(i32::from(r[6]), r[9] == 1))
+}
+
+fn poll_own_dongle(ctx: &mut PollContext) {
+    if ctx.is_claimed(VID, OWN_PID) {
+        return;
+    }
+    let found = ctx.find(VID, OWN_PID, |c| c.page() == 0xFF00 && c.usage() == 0x0001 && c.in_len() == 65 && c.out_len() == 65);
+    let mut request = [0u8; 65];
+    request[1] = 0x12;
+    request[2] = 0x01;
+    let Some(a) = found.iter().find_map(|c| ask(c, &request, decode_own_dongle)) else { return };
+    let base = DeviceStatus {
+        key: "rog-omni:1a07".into(),
+        name: "ROG Strix Scope RX TKL Wireless Deluxe".into(),
+        kind: DeviceKind::Keyboard,
+        via: "2.4 GHz receiver".into(),
+        hw: Some((VID, OWN_PID)),
+        vid: VID,
+        grace_sec: 300,
+        ..Default::default()
+    };
+    ctx.claim(VID, OWN_PID);
+    if let Some(s) = status(base, Some(a)) {
+        ctx.push(s);
+    }
+}
+
 pub fn poll(ctx: &mut PollContext) {
+    poll_own_dongle(ctx);
     if ctx.is_claimed(VID, PID) {
         return;
     }
@@ -271,6 +315,17 @@ mod tests {
     }
 
     #[test]
+    fn the_own_dongle_answers_with_a_leading_zero() {
+        let mut r = vec![0u8; 65];
+        r[..11].copy_from_slice(&[0, 0x12, 0x01, 0, 0, 0, 0x4B, 2, 1, 0, 0x1E]);
+        assert_eq!(decode_own_dongle(&r), Some(Answer::Battery(75, false)));
+        r[9] = 1;
+        assert_eq!(decode_own_dongle(&r), Some(Answer::Battery(75, true)));
+        assert_eq!(decode_own_dongle(&[0, 0xFF, 0xAA, 0, 0, 0, 0, 0, 0, 0]), Some(Answer::Asleep));
+        assert_eq!(decode_own_dongle(&[2, 0x12, 0x01, 0, 0, 0, 0x4B, 0, 0, 0]), None);
+    }
+
+    #[test]
     fn requests() {
         assert_eq!(pairs_request(), [0x01, 0xA0, 0x00, 0x00]);
         assert_eq!(keyboard_request(), [0x02, 0x12, 0x01]);
@@ -290,6 +345,12 @@ mod tests {
         let r = frame(&[0x01, 0xA0, 0x00, 0x00, 0x00, 0x25, 0x1C, 0x00, 0x00, 0x94, 0x1A, 0x00, 0x00]);
         assert_eq!(decode_pairs(&r), vec![0x1C25, 0x1A94]);
         assert_eq!(keyboard_name(0x1C25), Some("ROG Azoth X"));
+        // The retail Morph 96 Wireless next to a Keris II Origin (#1284), level at byte 6.
+        let r = frame(&[0x01, 0xA0, 0x00, 0x00, 0x00, 0xEA, 0x1C, 0x00, 0x00, 0x0E, 0x1C, 0x00, 0x00]);
+        assert_eq!(decode_pairs(&r), vec![0x1CEA, 0x1C0E]);
+        assert_eq!(keyboard_name(0x1CEA), Some("ROG Strix Morph 96 Wireless"));
+        assert_eq!(keyboard_level_at(0x1CEA), 6);
+        assert_eq!(mouse_name(0x1C0E), Some("ROG Keris II Origin"));
     }
 
     #[test]

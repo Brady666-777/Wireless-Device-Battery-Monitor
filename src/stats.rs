@@ -5,7 +5,7 @@
 //! flag), short or tiny sessions are left out (a 1 % step over a few minutes says nothing about
 //! the rate), and a figure is None when there is not enough data for it; the dashboard then says
 //! so instead of showing a made-up number.
-use crate::history::Point;
+use crate::history::{Point, START};
 
 /// A discharge session counts from this length on, whatever its drop: a slow device (a mouse
 /// losing 1 % an hour) drops only a few percent between two restarts of BatteryHub, so the drops
@@ -97,6 +97,20 @@ pub fn counts_charge(s: &Session) -> bool {
 /// device's level and charging state right now, if it is connected.
 pub fn compute(pts: &[Point], current: Option<(i32, bool)>) -> Stats {
     let mut st = Stats { readings: pts.len(), first_reading: pts.first().map(|p| p.t), ..Default::default() };
+    // A 0 % reading right before a real level is the device not having reported yet (a headset
+    // whose dongle just woke up): left in, that session "rose" by the whole battery and cancelled
+    // every drop measured. The gap it opened stays a gap.
+    let mut clean: Vec<Point> = Vec::with_capacity(pts.len());
+    let mut carry_start = false;
+    for (i, p) in pts.iter().enumerate() {
+        if p.level == 0 && !p.charging() && pts.get(i + 1).is_some_and(|n| !n.starts() && n.level >= MIN_DROP) {
+            carry_start |= p.starts();
+            continue;
+        }
+        let flags = if std::mem::take(&mut carry_start) { p.flags | START } else { p.flags };
+        clean.push(Point { flags, ..*p });
+    }
+    let pts = &clean[..];
     // Runs: consecutive points of the same state within one stretch of monitoring.
     // Right after a charge a device keeps reporting the level it reached for a while (the reading
     // settles before it moves), also across times it was off: a discharge only counts from its
@@ -284,7 +298,7 @@ pub fn fmt_rate(r: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::history::{CHARGING, FULL, START};
+    use crate::history::{CHARGING, FULL};
 
     fn p(t_min: u64, level: u8, flags: u8) -> Point {
         Point { t: t_min * 60, level, flags }
@@ -297,6 +311,15 @@ mod tests {
         let pts = [p(0, 90, START), p(120, 70, 0), p(28 * day, 60, START), p(28 * day + 120, 56, 0)];
         let rate = compute(&pts, Some((56, false))).discharge_rate.unwrap();
         assert!((2.0..3.0).contains(&rate), "{rate}"); // the plain average is 6
+    }
+
+    #[test]
+    fn a_zero_reading_before_a_real_level_does_not_cancel_the_drops() {
+        // A headset whose dongle woke up said 0 % before its real 80 %: that is no 80 % rise.
+        let pts = [p(0, 90, START), p(120, 85, 0), p(300, 0, START), p(301, 80, 0), p(420, 78, 0), p(600, 72, 0)];
+        let st = compute(&pts, Some((72, false)));
+        assert!(st.discharge_rate.is_some(), "{st:?}");
+        assert_eq!(st.discharges.len(), 2, "the gap before the 0 % reading stays a gap");
     }
 
     #[test]

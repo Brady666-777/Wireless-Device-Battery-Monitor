@@ -22,7 +22,6 @@ use crate::device::{DeviceKind, DeviceStatus, PollContext};
 use crate::hid::{self, HidColl, HidDev, OpenFailure};
 use crate::util::{Deadline, debug_log, sleep_ms};
 use std::io::{Read, Seek, SeekFrom};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 const VID: u16 = 0x10F5;
@@ -197,28 +196,66 @@ fn swarm_log() -> Option<std::path::PathBuf> {
         .map(|e| e.path())
 }
 
-/// The newest complete GSI document in a session log: while Swarm II runs it reads this device's
-/// report queue, so the level it logged is the one the headset just reported. Nothing is asked or
-/// written for it (#921, #1263).
-fn log_level(text: &str) -> Option<(i32, bool)> {
+/// Local seconds of a civil date and time (days from 1970 by Howard Hinnant's days-from-civil).
+fn civil_secs(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    (era * 146097 + doe - 719468) * 86_400 + hour * 3600 + minute * 60 + second
+}
+
+/// "YYYYMMDD_HH:MM:SS..." at the start of a Swarm II log line, as local seconds.
+fn log_stamp(line: &str) -> Option<i64> {
+    let b = line.as_bytes();
+    if b.len() < 18 || b[8] != b'_' || b[11] != b':' || b[14] != b':' || b[17] != b':' {
+        return None;
+    }
+    let num = |from: usize, to: usize| line.get(from..to)?.parse::<i64>().ok();
+    Some(civil_secs(num(0, 4)?, num(4, 6)?, num(6, 8)?, num(9, 11)?, num(12, 14)?, num(15, 17)?))
+}
+
+/// Now on the clock `log_stamp` reads (both are the local time of the same machine).
+fn local_now() -> i64 {
+    let l = crate::dashboard::local(crate::history::now_secs());
+    civil_secs(l.year.into(), l.month.into(), l.day.into(), l.hour.into(), l.minute.into(), l.second.into())
+}
+
+/// The newest complete GSI document in a session log: the local second it was written, the level
+/// and whether it is charging. While Swarm II runs it reads this device's report queue, so what it
+/// logged is what the headset reported. Nothing is asked or written for it (#921, #1263).
+fn log_level(text: &str) -> Option<(i64, i32, bool)> {
     text.lines().rev().find_map(|line| {
+        let stamp = log_stamp(line)?;
         let (_, document) = line.split_once(" parse_coapResource data::")?;
         if !document.starts_with(r#"{"OR":"GSI","KVP":{"#) || !document.ends_with("}}") {
             return None;
         }
         // The dock's record has 240 (level) and 250 (charging), as the transmitters' has.
-        level(document).map(|level| (level, charging(document)))
+        level(document).map(|level| (stamp, level, charging(document)))
     })
 }
 
-/// That level, if Swarm II wrote it just now: an older one says nothing about the headset today.
+/// Whether Swarm II is running: it writes to its session log while it talks to the headset, so a
+/// file written to in the last half minute means its window is open (#1263).
+fn swarm_running() -> bool {
+    swarm_log()
+        .and_then(|p| std::fs::metadata(p).ok()?.modified().ok()?.elapsed().ok())
+        .is_some_and(|age| age < Duration::from_secs(30))
+}
+
+/// A level Swarm II logged within this many seconds still shows the headset as it is now; an older
+/// document may be from before the headset was switched off.
+const SWARM_LEVEL_MAX_AGE: i64 = 10 * 60;
+
+/// The level Swarm II last read from the headset, if its session log is live and holds a recent one.
 fn recent_swarm_level() -> Option<(i32, bool)> {
-    let path = swarm_log()?;
-    let age = std::fs::metadata(&path).ok()?.modified().ok()?.elapsed().ok()?;
-    if age > Duration::from_secs(30) {
+    if !swarm_running() {
         return None;
     }
-    log_level(&std::fs::read_to_string(path).ok()?)
+    let (stamp, level, charging) = log_level(&std::fs::read_to_string(swarm_log()?).ok()?)?;
+    ((local_now() - stamp).abs() <= SWARM_LEVEL_MAX_AGE).then_some((level, charging))
 }
 
 fn ask_via_swarm(d: &HidDev, request: &[u8]) -> Option<(i32, bool)> {
@@ -241,9 +278,6 @@ fn ask_via_swarm(d: &HidDev, request: &[u8]) -> Option<(i32, bool)> {
     }
     None
 }
-
-/// The session ask has been answered before: silence to it then means nobody is there.
-static SESSION_ANSWERS: AtomicBool = AtomicBool::new(false);
 
 fn read_pro2(c: &HidColl) -> Reading {
     debug_log(|| format!(
@@ -269,9 +303,12 @@ fn read_pro2(c: &HidColl) -> Reading {
     let mut payload = Vec::new();
     let gsi = (ask_record(0x44, [0x14, 0x04], b"SGSI"), 16);
     let fresh = (ask_record(0x44, [0x11, 0x01], b"SGSI"), 6);
-    if c.pid == XBOX_2283
+    // Swarm II reads the same report queue while it runs and takes the reply before BatteryHub gets
+    // it. It logs what it reads, so ask and take the level from its session log, as for 2283 (#1263).
+    if swarm_running()
         && let Some((percent, charging)) = ask_via_swarm(&d, &gsi.0)
     {
+        debug_log(|| format!("stealthpro2 {:04X}: level {percent} from Swarm II's session log", c.pid));
         return Reading::Level(percent, charging);
     }
     for (i, (request, reads)) in [session, gsi, fresh].into_iter().enumerate() {
@@ -279,10 +316,14 @@ fn read_pro2(c: &HidColl) -> Reading {
             debug_log(|| format!("stealthpro2 {:04X}: asking {i} failed to write", c.pid));
             return Reading::Silent;
         }
+        // A reply arrives as several reports: read at a few milliseconds so Swarm II cannot take the
+        // next one between two reads, as 2283 already does (#1263).
+        if i > 0
+            && let Some((percent, charging)) = read_xbox_gsi(&d)
+        {
+            return Reading::Level(percent, charging);
+        }
         if c.pid == XBOX_2283 && i > 0 {
-            if let Some((percent, charging)) = read_xbox_gsi(&d) {
-                return Reading::Level(percent, charging);
-            }
             continue;
         }
         for _ in 0..reads {
@@ -309,14 +350,6 @@ fn read_pro2(c: &HidColl) -> Reading {
             payload.len(),
             String::from_utf8_lossy(&payload).chars().take(120).collect::<String>()
         ));
-        // On 2283 Swarm II may also have consumed the session reply.
-        if i == 0 && c.pid != XBOX_2283 {
-            if !payload.is_empty() {
-                SESSION_ANSWERS.store(true, Ordering::Relaxed);
-            } else if SESSION_ANSWERS.load(Ordering::Relaxed) {
-                return Reading::Silent;
-            }
-        }
     }
     Reading::Silent
 }
@@ -348,12 +381,20 @@ fn poll_pro2(ctx: &mut PollContext) {
             grace_sec: 300,
             ..Default::default()
         };
-        let reading = read_pro2(&c);
-        // Nothing came back: Swarm II reads this device's report queue and logs what it reads, so its
-        // session log is where a level could come from while it holds the queue (#1263). Only
-        // logged: a document from an old session must never show as a live level.
-        if !matches!(reading, Reading::Level(..)) {
-            debug_log(|| format!("stealthpro2 {:04X}: Swarm II's log holds {:?}", c.pid, recent_swarm_level()));
+        let mut reading = read_pro2(&c);
+        // Swarm II is running and the device did not answer us: use the level Swarm II read itself,
+        // if its session log holds a recent one (#1263).
+        if !matches!(reading, Reading::Level(..))
+            && let Some((percent, charging)) = recent_swarm_level()
+        {
+            debug_log(|| format!("stealthpro2 {:04X}: level {percent} from Swarm II's session log", c.pid));
+            reading = Reading::Level(percent, charging);
+        }
+        // While Swarm II shares the report queue, our silence says nothing about the headset: keep
+        // the level shown before instead of turning it asleep.
+        if reading == Reading::Silent && swarm_running() {
+            debug_log(|| format!("stealthpro2 {:04X}: no answer while Swarm II runs, keeping the last level", c.pid));
+            reading = Reading::InUse;
         }
         if let Reading::Level(percent, charging) = reading {
             ctx.add(DeviceStatus { percent, charging, ..base }, VID, pid);
@@ -523,10 +564,27 @@ mod tests {
             "20261214_16:20:04:200 parse_coapResource data::{\"OR\":\"GSI\",\"KVP\":{\"240\":\"42\",\"250\":\"1\"}}\n",
             "20261214_16:20:05:000 parse_coapResource data::{\"OR\":\"BT\",\"KVP\":{\"240\":\"9\",\"250\":\"0\"}}\n",
         );
-        assert_eq!(log_level(log), Some((42, true)));
+        let stamp = log_stamp("20261214_16:20:04:200 parse_coapResource").unwrap();
+        assert_eq!(log_level(log), Some((stamp, 42, true)));
         // A truncated last document falls back to the previous complete one.
-        assert_eq!(log_level(&format!("{log}20261214_16:20:06:000 parse_coapResource data::{{\"OR\":\"GSI\",\"KVP\":{{\"240\":\"4")), Some((42, true)));
+        assert_eq!(log_level(&format!("{log}20261214_16:20:06:000 parse_coapResource data::{{\"OR\":\"GSI\",\"KVP\":{{\"240\":\"4")), Some((stamp, 42, true)));
         assert_eq!(log_level("no gsi here"), None);
+        assert_eq!(log_level("20261214_16:20:04:200 parse_coapResource data::{\"OR\":\"Inf\",\"KVP\":{\"130\":\"4.107.703.0\"}}"), None);
+    }
+
+    #[test]
+    fn log_stamps_are_local_seconds() {
+        let a = log_stamp("20261214_18:19:37:122 parse_coapResource data::").unwrap();
+        let b = log_stamp("20261214_18:19:38:122 parse_coapResource data::").unwrap();
+        assert_eq!(b - a, 1);
+        // Across midnight: 2 s.
+        let c = log_stamp("20261215_00:00:01:000 x").unwrap();
+        assert_eq!(c - log_stamp("20261214_23:59:59:000 x").unwrap(), 2);
+        // Across a leap day: 1970-01-01 is 0 and 2000-02-29 is 30 years + 31 + 28 + 29 days.
+        assert_eq!(civil_secs(1970, 1, 1, 0, 0, 0), 0);
+        assert_eq!(civil_secs(2000, 3, 1, 0, 0, 0) - civil_secs(2000, 2, 29, 0, 0, 0), 86_400);
+        assert_eq!(log_stamp("not a stamp"), None);
+        assert_eq!(log_stamp("20261214_18:19:37.122 x"), None);
     }
 
     #[test]

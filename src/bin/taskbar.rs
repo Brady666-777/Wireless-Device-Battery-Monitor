@@ -74,6 +74,22 @@ const WM_HISTORY_SAVED: u32 = WM_APP + 9;
 const WM_DPI_DONE: u32 = WM_APP + 33;
 /// A background listener received the first reading or a level/charging change.
 const WM_RAPOO_PUSH: u32 = WM_APP + 35;
+/// A dashboard control's action waits in `DASH_ACTIONS`: run outside the dashboard's own call, so
+/// its window is not stuck while a dialog is open.
+const WM_DASH_ACTION: u32 = WM_APP + 36;
+
+thread_local! {
+    /// (the dashboard that asked, device key, menu item), oldest first.
+    static DASH_ACTIONS: RefCell<Vec<(HWND, String, usize)>> = const { RefCell::new(Vec::new()) };
+    /// The dashboard whose action is running: it owns the dialogs that action opens, so they show
+    /// with it on the screen and its taskbar button, not behind a hidden window.
+    static ACTION_OWNER: std::cell::Cell<Option<HWND>> = const { std::cell::Cell::new(None) };
+}
+
+/// The window to own a dialog: the dashboard that asked for it, else the hidden main window.
+fn dialog_owner(main: HWND) -> HWND {
+    ACTION_OWNER.with(|o| o.get()).filter(|h| unsafe { IsWindow(Some(*h)).as_bool() }).unwrap_or(main)
+}
 // Not exported by the windows crate's WindowsAndMessaging module.
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_MOUSEHOVER: u32 = 0x02A1;
@@ -324,6 +340,8 @@ const ID_REFRESH_DEVICES: usize = 2;
 const ID_REFRESH_LEVELS: usize = 3;
 const ID_CHECK_UPDATES: usize = 4;
 const ID_REQUEST: usize = 5;
+const ID_FEEDBACK: usize = 560;
+const ID_HIDE_SIGN: usize = 561;
 const ID_AUTOSTART: usize = 6;
 const ID_AUTO_UPDATE: usize = 7;
 const ID_BACKGROUND: usize = 8;
@@ -670,6 +688,8 @@ struct App {
     text_size: u32,
     /// Bold strip percentage text.
     text_bold: bool,
+    /// The "%" sign left off the levels on the taskbar (just the number).
+    hide_sign: bool,
     /// Ring power transitions: from which bolt colour to which, including 100% (blue) and unplug.
     ring_charge: HashMap<String, RingAnim>,
     /// Show a small connection badge (dongle, Bluetooth, Wi-Fi, cable) next to each device.
@@ -2880,6 +2900,8 @@ impl App {
 
     /// The mask of the level `text` (of the value `value`), its changed digits sliding in.
     fn level_mask(&mut self, id: &str, text: &str, value: i32, font: HFONT, light: bool) -> Mask {
+        let text = if self.hide_sign { text.replace('%', "") } else { text.to_string() };
+        let text = text.as_str();
         let now = Instant::now();
         let c = self.digits.entry(id.to_string()).or_insert_with(|| Change { from: text.into(), to: text.into(), up: false, at: now });
         // The value is kept beside the text: whether it went up.
@@ -8485,6 +8507,13 @@ impl App {
         });
         self.offline_hw.clear();
         self.vibrations.clear_deadlines();
+        // The log notes each device that appears or changes (connection, level, charging).
+        for s in &fresh {
+            let state = (s.connected, s.percent, s.charging);
+            if self.devices.get(&s.key).map(|t| (t.status.connected, t.status.percent, t.status.charging)) != Some(state) {
+                batteryhub::applog::line(&format!("device {} [{}]: connected {}, {}%, charging {}", s.name, s.key, s.connected, s.percent, s.charging));
+            }
+        }
         self.merge(fresh);
         let live: HashSet<String> = self.devices.keys().cloned().collect();
         self.ring_charge.retain(|k, _| live.contains(k));
@@ -8692,6 +8721,7 @@ impl App {
         self.show_bar = batteryhub::util::reg_get_dword(SETTINGS_KEY, "ShowBar").unwrap_or(0) != 0;
         self.text_size = batteryhub::util::reg_get_dword(SETTINGS_KEY, "TextSize").filter(|&v| (10..=20).contains(&v)).unwrap_or(TEXT_SIZE_DEFAULT);
         self.text_bold = batteryhub::util::reg_get_dword(SETTINGS_KEY, "TextBold").unwrap_or(0) != 0;
+        self.hide_sign = batteryhub::util::reg_get_dword(SETTINGS_KEY, "HideSign").unwrap_or(0) != 0;
         self.connection_icons = batteryhub::util::reg_get_dword(SETTINGS_KEY, "ConnectionIcons").unwrap_or(0) != 0;
         self.voice_enabled = batteryhub::util::reg_get_dword(SETTINGS_KEY, "LowBatterySound").unwrap_or(0) != 0;
         self.notify_full = batteryhub::util::reg_get_dword(SETTINGS_KEY, "NotifyFullCharge").unwrap_or(0) != 0;
@@ -8963,6 +8993,33 @@ https://github.com/{}/releases",
                 MB_OK | MB_ICONINFORMATION,
             );
         }
+    }
+}
+
+/// The first start after installing: the dashboard opens once with a short welcome tour, as soon
+/// as there is a connected device to show.
+static WELCOME_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A start that finds a history file is an old installation: no tour for it.
+fn init_welcome() {
+    if batteryhub::util::reg_get_dword(SETTINGS_KEY, "WelcomeShown").is_some() {
+        return;
+    }
+    if batteryhub::history::History::path(EDITION).exists() {
+        save_dword("WelcomeShown", 1);
+    } else {
+        WELCOME_PENDING.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+fn show_welcome_once() {
+    if !WELCOME_PENDING.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    if let Some((status, reported)) = with_app(|a| a.dashboard_devices().into_iter().find(|(s, _)| s.connected)).flatten() {
+        WELCOME_PENDING.store(false, std::sync::atomic::Ordering::Relaxed);
+        save_dword("WelcomeShown", 1);
+        batteryhub::dashboard::open_welcome(&status, &reported);
     }
 }
 
@@ -9266,7 +9323,15 @@ fn save_dword(name: &str, value: u32) {
 /// the game), so the copy follows the taskbar. Guessing from the window's size hid it wrongly for
 /// borderless windows that cover a monitor without being full-screen apps (e.g. Wallpaper Engine).
 fn fullscreen_over(bar: HWND) -> bool {
-    unsafe { GetWindowLongW(bar, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0 }
+    unsafe { GetWindowLongW(bar, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0 && !shell_summoned() }
+}
+
+/// The user pressed the Windows key over a game: the taskbar is shown above it, but Explorer does
+/// not make it topmost then, so the widget would stay hidden (and unclickable) while the Start
+/// menu or the taskbar has the focus.
+fn shell_summoned() -> bool {
+    const SHELL: [&str; 5] = ["explorer.exe", "startmenuexperiencehost.exe", "searchhost.exe", "shellexperiencehost.exe", "searchapp.exe"];
+    full_screen_app_running() && SHELL.contains(&front_program().as_str())
 }
 
 /// EVENT_SYSTEM_FOREGROUND: tells the main window, which places the copies again.
@@ -9921,7 +9986,7 @@ fn menu_continuation(id: usize, devices: &[DeviceStatus]) -> MenuContinuation {
         ID_SILENT_UPDATE if silent_install() => Update,
         ID_BACKGROUND | ID_COMPACT | ID_SHOW_EMPTY | ID_LOCK_ORDER | ID_CHARGE_ANIM
         | ID_RING | ID_CONNECTION_ICONS | ID_LEVEL_COLORS | ID_GREY_CARD | ID_SHOW_BAR | ID_SHOW_PERCENT
-        | ID_CAPTIONS | ID_TEXT_BOLD | ID_AUTOSTART | ID_ON_CHANGE | ID_PAUSE_IN_GAMES | ID_TRY_UNKNOWN | ID_MOUSE_DPI
+        | ID_CAPTIONS | ID_TEXT_BOLD | ID_HIDE_SIGN | ID_AUTOSTART | ID_ON_CHANGE | ID_PAUSE_IN_GAMES | ID_TRY_UNKNOWN | ID_MOUSE_DPI
         | ID_SOUND_TOGGLE | ID_NOTIFY_FULL | ID_SOUND_TEST | ID_BEDTIME | ID_BEDTIME_TEST | ID_BEDTIME_NOT_GAMES | ID_BEDTIME_NOT_VIDEOS | ID_UNLINK_ALL | ID_SOUND_RESET | ID_TEMPERATURE_CELSIUS | ID_TEMPERATURE_FAHRENHEIT | ID_TEMPERATURE_TEXT => Update,
         id if (ID_TEXT_SIZE_FIRST..ID_TEXT_SIZE_FIRST + TEXT_SIZES.len()).contains(&id)
             || (ID_INTERVAL_BASE..ID_INTERVAL_BASE + INTERVALS.len()).contains(&id)
@@ -10029,6 +10094,7 @@ unsafe fn show_menu_once(
             // Look of the widget: plate behind it, position, and which monitors show it.
             let (choice, icons_mode, hide_empty, vertical_bar, look, voice_enabled, text_size, text_bold) =
                 with_app(|a| (a.choice.clone(), a.icons_mode, a.hide_empty, a.vertical, a.look_for_bar(a.bar_of(a.menu_on)), a.voice_enabled, a.text_size, a.text_bold)).unwrap_or_default();
+            let hide_sign = with_app(|a| a.hide_sign).unwrap_or(false);
             let (background, compact) = (look.background, look.compact);
             // The settings of the widget the menu was opened on (its own with "Mirror other widgets" off).
             let (target, lay, mirroring, lock_order) =
@@ -10070,6 +10136,7 @@ unsafe fn show_menu_once(
                     }
                     let _ = AppendMenuW(sub, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
                     let _ = AppendMenuW(sub, MF_STRING | check(text_bold), ID_TEXT_BOLD, &windows::core::HSTRING::from(tr("Bold percentage text")));
+                    let _ = AppendMenuW(sub, MF_STRING | check(hide_sign), ID_HIDE_SIGN, &windows::core::HSTRING::from(tr("Hide the % sign")));
                     let n = GetMenuItemCount(Some(appearance));
                     let _ = AppendMenuW(appearance, MF_STRING | MF_POPUP, sub.0 as usize, &windows::core::HSTRING::from(tr("Percentage text size")));
                     icons.set(appearance, n as u32, true, ui::glyph::SETTINGS);
@@ -10526,6 +10593,8 @@ unsafe fn show_menu_once(
                 icons.set(sub, ID_VERSIONS as u32, false, ui::glyph::HISTORY);
                 let _ = AppendMenuW(sub, MF_STRING, ID_REQUEST, &windows::core::HSTRING::from(tr("Request support for a device...")));
                 icons.set(sub, ID_REQUEST as u32, false, ui::glyph::MAIL);
+                let _ = AppendMenuW(sub, MF_STRING, ID_FEEDBACK, &windows::core::HSTRING::from(tr("Send feedback...")));
+                icons.set(sub, ID_FEEDBACK as u32, false, ui::glyph::CHAT);
                 let _ = AppendMenuW(sub, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
                 let _ = AppendMenuW(sub, MF_STRING, ID_HELP_GITHUB, &windows::core::HSTRING::from(tr("Go to the GitHub page")));
                 icons.set(sub, ID_HELP_GITHUB as u32, false, ui::glyph::INFO);
@@ -10636,6 +10705,14 @@ unsafe fn show_menu_once(
                 }
                 ID_TEXT_BOLD => {
                     with_app(|a| a.set_text_style(a.text_size, !a.text_bold));
+                }
+                ID_HIDE_SIGN => {
+                    with_app(|a| {
+                        a.hide_sign = !a.hide_sign;
+                        save_dword("HideSign", a.hide_sign as u32);
+                        a.digits.clear();
+                        a.paint();
+                    });
                 }
                 ID_CHARGE_ANIM => {
                     with_app(|a| a.set_look(target, None, |l| l.charge_anim = !l.charge_anim));
@@ -10831,6 +10908,7 @@ unsafe fn show_menu_once(
                     }
                 }
                 ID_REQUEST => batteryhub::report_window::show(),
+                ID_FEEDBACK => batteryhub::report_window::show_feedback(),
                 ID_LANG_AUTO => set_language(""),
                 id if (ID_LANG_FIRST..=ID_LANG_LAST).contains(&id) => {
                     if let Some((code, _)) = languages.get(id - ID_LANG_FIRST) {
@@ -11423,7 +11501,7 @@ fn device_action(
             });
         }
         DeviceAction::BatteryAlerts => {
-            let Some(main) = with_app(|a| a.main) else { return };
+            let Some(main) = with_app(|a| a.main).map(dialog_owner) else { return };
             let saved = batteryhub::alerts_dialog::show(main, d, SETTINGS_KEY, &|pattern| {
                 with_app(|a| {
                     let product = d.vibration_product().ok_or(PlaybackError::Unmatched)?;
@@ -11493,7 +11571,7 @@ fn device_action(
             with_app(|a| a.paint());
         }
         DeviceAction::CustomIcon => {
-            let Some(main) = with_app(|a| a.main) else { return };
+            let Some(main) = with_app(|a| a.main).map(dialog_owner) else { return };
             let Some(path) = (unsafe { choose_icon(main, &tr("Custom icon...")) }) else { return };
             batteryhub::custom_icon::forget(&path); // the file may have changed since it failed
             if batteryhub::custom_icon::load(&path, 64).is_none() {
@@ -11511,7 +11589,7 @@ fn device_action(
         }
         DeviceAction::ResetIcon => reset_icon(&d.key),
         DeviceAction::CardBackground => {
-            let Some(main) = with_app(|a| a.main) else { return };
+            let Some(main) = with_app(|a| a.main).map(dialog_owner) else { return };
             let Some(path) = (unsafe { choose_icon(main, &tr("Card background...")) }) else { return };
             batteryhub::custom_icon::forget(&path); // the file may have changed since it failed
             if batteryhub::custom_icon::load(&path, 64).is_none() {
@@ -12549,6 +12627,7 @@ extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             WM_POLL_DONE => {
                 let Some(devices) = batteryhub::window_results::take(hwnd, msg, wp) else { return LRESULT(0) };
                 with_app(|a| a.on_result(devices));
+                show_welcome_once();
                 LRESULT(0)
             }
             WM_SAME_NAME_PROMPT => {
@@ -12723,6 +12802,23 @@ extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 });
                 LRESULT(0)
             }
+            WM_DASH_ACTION => {
+                while let Some((from, key, item)) = DASH_ACTIONS.with(|q| {
+                    let mut q = q.borrow_mut();
+                    (!q.is_empty()).then(|| q.remove(0))
+                }) {
+                    if let Some(action) = settings::row_action(item)
+                        && let Some(list) = with_app(|a| a.dashboard_devices())
+                        && let Some(d) = list.iter().map(|(s, _)| s).find(|s| s.key == key)
+                    {
+                        let devices: Vec<DeviceStatus> = list.iter().map(|(s, _)| s.clone()).collect();
+                        ACTION_OWNER.with(|o| o.set(Some(from)));
+                        device_action(d, action, &devices, None);
+                        ACTION_OWNER.with(|o| o.set(None));
+                    }
+                }
+                LRESULT(0)
+            }
             WM_SHOW_UPDATED => {
                 // Shown outside the timer handler, so the app is not borrowed while the box is open.
                 if let Some(text) = batteryhub::window_results::take::<String>(hwnd, msg, wp) {
@@ -12845,6 +12941,14 @@ extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 } else if cds.dwData == batteryhub::dashboard::COPY_RESET_ICON && !cds.lpData.is_null() {
                     let key = String::from_utf8_lossy(std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize)).to_string();
                     reset_icon(&key);
+                } else if cds.dwData == batteryhub::dashboard::COPY_ACTION && !cds.lpData.is_null() {
+                    let text = String::from_utf8_lossy(std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize)).to_string();
+                    if let Some((key, item)) = text.split_once('\u{1F}')
+                        && let Ok(item) = item.parse::<usize>()
+                    {
+                        DASH_ACTIONS.with(|q| q.borrow_mut().push((HWND(wp.0 as *mut _), key.to_string(), item)));
+                        let _ = PostMessageW(Some(hwnd), WM_DASH_ACTION, WPARAM(0), LPARAM(0));
+                    }
                 } else if cds.dwData == batteryhub::dashboard::COPY_HELLO {
                     // A dashboard just opened: it gets every device right away (its device bar).
                     with_app(|a| a.send_to_dashboards());
@@ -12982,7 +13086,7 @@ fn main() {
         }
         batteryhub::i18n::set_language(&language_choice());
         // `--report`: only the "Request support for a device" window (also while BatteryHub runs).
-        if std::env::args().any(|a| a == "--report") {
+        if std::env::args().any(|a| a == "--report" || a == "--feedback") {
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             batteryhub::report_window::run_standalone();
             return;
@@ -13023,6 +13127,8 @@ fn main() {
         if already_running && !second_ok {
             return;
         }
+        batteryhub::applog::init();
+        init_welcome();
         watch_memory();
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 

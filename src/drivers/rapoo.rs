@@ -125,7 +125,8 @@ pub fn decode_status(r: &[u8]) -> Option<(i32, bool)> {
 /// VT3 and VT7 Max: (receiver, cable, name). Report `07` on the 19-byte FF00:0002 collection as Rapoo
 /// Hub's VT_nrf54L decoder reads it, documented by the original C++ BatteryHub (GPL-3.0,
 /// src/drivers/rapoo_protocol.h; #668, #851): low nibble of byte 1 = link (0..2), byte 7 = 1 on
-/// battery or 2 charging, byte 8 = level. Only listened to.
+/// battery or 2 charging (0 too on battery, as the VT3 Max Gen2 sends: a VT3S Max, #1288), byte 8 =
+/// level. Only listened to.
 const NORDIC: [(u16, u16, &str); 23] = [
     (0x1412, 0x4612, "Rapoo VT3"),
     (0x1416, 0x4616, "Rapoo VT7 Max"),
@@ -162,7 +163,9 @@ const NORDIC: [(u16, u16, &str); 23] = [
 
 /// `(percent, charging)` from a VT_nrf54L status report.
 pub fn decode_nordic(r: &[u8]) -> Option<(i32, bool)> {
-    (r.len() >= 9 && r[0] == STATUS_ID && r[1] & 0x0F <= 2 && matches!(r[7], 1 | 2) && (1..=100).contains(&r[8])).then(|| (r[8] as i32, r[7] == 2))
+    // State 0 is "on battery" as well: a VT3S Max on 24AE:1421 sends it while discharging (#1288),
+    // the same tolerance decode_status has for the VT3 Max Gen2.
+    (r.len() >= 9 && r[0] == STATUS_ID && r[1] & 0x0F <= 2 && r[7] <= 2 && (1..=100).contains(&r[8])).then(|| (r[8] as i32, r[7] == 2))
 }
 
 /// `(percent, charging)` from a VT7 Gen-2 status report.
@@ -608,13 +611,22 @@ mod tests {
     fn nordic_reports() {
         assert_eq!(decode_nordic(&[7, 0x20, 0, 0, 0, 0, 0, 1, 64]), Some((64, false)));
         assert_eq!(decode_nordic(&[7, 0x02, 0, 0, 0, 0, 0, 2, 100]), Some((100, true)));
-        assert_eq!(decode_nordic(&[7, 0x20, 0, 0, 0, 0, 0, 0, 64]), None); // state not valid
+        assert_eq!(decode_nordic(&[7, 0x20, 0, 0, 0, 0, 0, 3, 64]), None); // state not valid
         assert_eq!(decode_nordic(&[7, 0x23, 0, 0, 0, 0, 0, 1, 64]), None); // unknown link
         assert_eq!(decode_nordic(&[7, 0x20, 0, 0, 0, 0, 0, 1, 101]), None);
         assert_eq!(decode_nordic(&frame(50)), None);
         // #890: a VT3 V2 at 100 % on 24AE:1462.
         let vt3v2 = [0x07, 0x20, 0x04, 0xF0, 0x0A, 0xF0, 0x0A, 0x01, 0x64, 0x00, 0x03, 0x01, 0x00, 0x62, 0x46, 0x01, 0x02, 0x02, 0xBB];
         assert_eq!(decode_nordic(&vt3v2), Some((100, false)));
+    }
+
+    #[test]
+    fn nordic_state_zero_is_on_battery() {
+        // #1288: a VT3S Max on 24AE:1421 sends state 0 while discharging, captured live at 35 %.
+        assert_eq!(decode_nordic(&[7, 0x20, 0, 0, 0, 0, 0, 0, 64]), Some((64, false)));
+        let vt3s_max = [0x07, 0x20, 0x05, 0xA0, 0x0F, 0xA0, 0x0F, 0x00, 0x23, 0x00, 0x03, 0x01, 0x02, 0x21, 0x46, 0x10, 0x02, 0x02, 0xB9];
+        assert_eq!(decode_nordic(&vt3s_max), Some((35, false)));
+        assert_eq!(u16::from_le_bytes([vt3s_max[13], vt3s_max[14]]), 0x4621); // the 0x1421 cable id
     }
 
     #[test]

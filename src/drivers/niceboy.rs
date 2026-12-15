@@ -77,6 +77,92 @@ pub fn poll(ctx: &mut PollContext) {
             },
         );
     }
+    poll_zircon_880(ctx);
+}
+
+const ZIRCON_880_VID: u16 = 0x331A;
+const ZIRCON_880_WIRED: u16 = 0x5032;
+const ZIRCON_880_WIRELESS: u16 = 0x503F;
+const ZIRCON_880_LEN: usize = 64;
+
+fn decode_zircon_880(r: &[u8]) -> Option<(i32, bool)> {
+    if r.len() < 7 || r[0] != 0x03 || r[2] != 0x00 || r[4] != 0x02 {
+        return None;
+    }
+    let percent = i32::from(r[6] & 0x7F);
+    let charging = (r[6] & 0x80) != 0;
+    (1..=100).contains(&percent).then_some((percent, charging))
+}
+
+fn query_zircon_880(c: &HidColl) -> Option<(i32, bool)> {
+    let dev = HidDev::open_feature_only(c).or_else(|| HidDev::open(c))?;
+    let mut req = [0u8; ZIRCON_880_LEN];
+    req[0] = 0x03;
+    req[1] = 0x22; // sum(req[2..64]) & 0xFF
+    req[2] = 0x50;
+    req[4] = 0x02;
+    req[5] = 0x4F;
+    req[6] = 0x81;
+    if !dev.set_feature(&req) {
+        return None;
+    }
+    for _ in 0..5 {
+        crate::util::sleep_ms(50);
+        if let Some(resp) = dev.get_feature(0x03)
+            && let Some(v) = decode_zircon_880(&resp)
+        {
+            return Some(v);
+        }
+    }
+    None
+}
+
+fn poll_zircon_880(ctx: &mut PollContext) {
+    let find_coll = |pid: u16| -> Option<HidColl> {
+        if ctx.is_claimed(ZIRCON_880_VID, pid) {
+            return None;
+        }
+        ctx.find(ZIRCON_880_VID, pid, |c| {
+            c.iface == 2 && c.page() == 0xFF00 && c.usage() == 0x0001 && usize::from(c.feat_len()) == ZIRCON_880_LEN
+        })
+        .into_iter()
+        .next()
+    };
+    let wired = find_coll(ZIRCON_880_WIRED);
+    let wireless = find_coll(ZIRCON_880_WIRELESS);
+    if wired.is_none() && wireless.is_none() {
+        return;
+    }
+    let mut active_pid = if wired.is_some() { ZIRCON_880_WIRED } else { ZIRCON_880_WIRELESS };
+    let mut via = if wired.is_some() { "USB cable" } else { "2.4 GHz receiver" };
+    let reading = wired.as_ref().and_then(query_zircon_880).or_else(|| {
+        let r = wireless.as_ref().and_then(query_zircon_880);
+        if r.is_some() {
+            active_pid = ZIRCON_880_WIRELESS;
+            via = "2.4 GHz receiver";
+        }
+        r
+    });
+    let base = DeviceStatus {
+        key: "zircon:880pro".into(),
+        name: "Genesis Zircon 880 Pro".into(),
+        kind: DeviceKind::Mouse,
+        via: via.into(),
+        hw: Some((ZIRCON_880_VID, active_pid)),
+        grace_sec: 1800,
+        ..Default::default()
+    };
+    let s = match reading {
+        Some((percent, charging)) => DeviceStatus { percent, charging, ..base },
+        None => DeviceStatus { connected: false, ..base },
+    };
+    ctx.add(s, ZIRCON_880_VID, active_pid);
+    if wired.is_some() {
+        ctx.claim(ZIRCON_880_VID, ZIRCON_880_WIRED);
+    }
+    if wireless.is_some() {
+        ctx.claim(ZIRCON_880_VID, ZIRCON_880_WIRELESS);
+    }
 }
 
 #[cfg(test)]
@@ -93,5 +179,12 @@ mod tests {
         assert_eq!(percent(4300), 100);
         // The Zircon 660 of #425, shown as 100 % by its app.
         assert_eq!(decode(&[0x05, 0x28, 0xFA, 0x48, 0x08, 0x04, 0x00]), Some(Reading::Level { percent: 100, mv: 4257, charging: false }));
+    }
+
+    #[test]
+    fn zircon_880_pro_reply() {
+        assert_eq!(decode_zircon_880(&[0x03, 0x50, 0x00, 0x0B, 0x02, 0x01, 0x64]), Some((100, false)));
+        assert_eq!(decode_zircon_880(&[0x03, 0x50, 0x00, 0x0B, 0x02, 0x01, 0xC8]), Some((72, true)));
+        assert_eq!(decode_zircon_880(&[0x03, 0x50, 0x01, 0x0B, 0x02, 0x01, 0x64]), None);
     }
 }

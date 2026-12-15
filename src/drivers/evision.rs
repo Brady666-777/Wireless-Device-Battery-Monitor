@@ -246,6 +246,10 @@ fn poll_celeris(ctx: &mut PollContext) {
 /// only while no key was touched for a moment: one sent during a key-up can make the key repeat.
 const SLOW_MS: u64 = 20_000;
 const SLOW_RESEND: Duration = Duration::from_millis(1500);
+/// Failed slow reads before they stop until the next start. A receiver that never answers types
+/// every request as key presses into the focused window (#1272), so it is tried only a little.
+const SLOW_GIVE_UP: u8 = 2;
+static SLOW_FAILS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 fn slow_read(c: &HidColl) -> Option<(i32, bool)> {
     let d = HidDev::open(c)?;
@@ -296,10 +300,14 @@ pub fn poll(ctx: &mut PollContext) {
         }
         let (mut reading, mut answered_once) = (st.last, st.answered_once);
         drop(st);
-        if reading.is_none() && name == GENERIC_NAME {
+        if reading.is_none() && name == GENERIC_NAME && (answered_once || SLOW_FAILS.load(std::sync::atomic::Ordering::Relaxed) < SLOW_GIVE_UP) {
             let c = c.clone();
             let slow = super::bt_link::cached(&format!("evision-slow:{pid:04x}"), RECEIVER_EVERY.as_secs(), 3600, false, move || {
-                slow_read(&c).map(|(level, charging)| super::bt_link::Reading::level(level, charging))
+                let got = slow_read(&c);
+                if got.is_none() {
+                    SLOW_FAILS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+                got.map(|(level, charging)| super::bt_link::Reading::level(level, charging))
             });
             if let Some(r) = slow {
                 reading = Some(((r.percent, r.charging), r.measured_at.unwrap_or_else(crate::history::now_secs)));

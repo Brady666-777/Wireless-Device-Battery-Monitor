@@ -316,6 +316,46 @@ pub fn issue_body(r: &Request, c: Option<&Candidate>, windows_build: &str, app_v
     s
 }
 
+/// Title of a feedback issue: the first line of what happened.
+pub fn feedback_title(notes: &str) -> String {
+    let first: String = notes.lines().next().unwrap_or("").trim().chars().take(60).collect();
+    format!("Feedback: {first}")
+}
+
+/// Body of a feedback issue (Markdown). The log is not in it: it goes with the report file.
+pub fn feedback_body(name: &str, notes: &str, c: Option<&Candidate>, windows_build: &str, app_version: &str) -> String {
+    let mut s = format!("### What happened\n{}\n\n", notes.trim());
+    if !name.trim().is_empty() {
+        s += &format!("### From\n{}\n\n", name.trim());
+    }
+    s += "### Technical summary\n";
+    for line in tech_summary(c) {
+        s += &format!("- {line}\n");
+    }
+    s += &format!("- Windows build {windows_build}, BatteryHub {app_version}\n\n");
+    s += "_Sent from the BatteryHub app (Send feedback). The report file with the log is attached below._\n";
+    s
+}
+
+/// Link to GitHub's "new issue" form for feedback. Long text is cut: such links stop working
+/// beyond about 8000 characters (the whole text is in the report file anyway).
+pub fn feedback_issue_url(title: &str, body: &str) -> String {
+    let mut body = body.to_string();
+    loop {
+        let url = issue_url(title, &body);
+        let n = body.chars().count();
+        if url.len() <= 7000 || n < 300 {
+            return url;
+        }
+        body = body.chars().take(n * 4 / 5).collect::<String>() + "\n...";
+    }
+}
+
+/// The report file: the issue text, every device BatteryHub sees, and the log.
+pub fn feedback_file(list: &[Candidate], picked: Option<&Candidate>, title: &str, body: &str, log: &str) -> String {
+    format!("{}\n--- log ---\n{log}", full_report(list, picked, title, body))
+}
+
 /// Percent-encodes everything except the unreserved URL characters.
 pub fn url_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 3);
@@ -367,6 +407,16 @@ pub fn full_report(list: &[Candidate], picked: Option<&Candidate>, title: &str, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_feedback_still_fits_in_a_link_and_keeps_its_title() {
+        let notes = "ą".repeat(1000);
+        let body = feedback_body("me", &notes, None, "26300", "v3.0");
+        let url = feedback_issue_url(&feedback_title(&notes), &body);
+        assert!(url.len() <= 7000, "{}", url.len());
+        assert!(url.contains("title=Feedback%3A"));
+        assert_eq!(feedback_title("a\nb"), "Feedback: a");
+    }
 
     fn roccat() -> Candidate {
         let mut c = Candidate { vid: 0x1E7D, pid: 0x3A3F, name: "ROCCAT Syn Max Air".into(), ..Default::default() };

@@ -3,6 +3,7 @@
 #![cfg(windows)]
 
 pub mod alerts;
+pub mod applog;
 pub mod alerts_dialog;
 pub mod audio;
 pub mod ble;

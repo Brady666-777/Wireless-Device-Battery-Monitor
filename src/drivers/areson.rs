@@ -25,9 +25,11 @@ const VID: u16 = 0x25A7;
 /// hardware, so a device that does not answer simply stays out of the list.
 /// FA59 (Ardor Gaming Prime) and FA3F (Ironcat One Pro) report the same two collections; not confirmed
 /// on hardware either.
-/// FA0F is the AQIRYS Polaris receiver: its level answer is documented by OpenMouse-Project/mouse-protocol
-/// (docs/aqirys-polaris.md).
-const PIDS: [u16; 7] = [0xFA07, 0xFA08, 0xFA4A, 0xFA59, 0xFA3F, 0xFA0F, XTRFY];
+const PIDS: [u16; 6] = [0xFA07, 0xFA08, 0xFA4A, 0xFA59, 0xFA3F, XTRFY];
+/// AQIRYS Polaris Wireless: 25A7:FA0C (USB cable) and 25A7:FA0F (2.4 GHz receiver), verified on
+/// hardware using the same 17-byte GetPower query.
+const POLARIS_WIRED: u16 = 0xFA0C;
+const POLARIS_WIRELESS: u16 = 0xFA0F;
 /// Xtrfy M4 RGB Wireless: the same request, but its reply may carry a plain percentage (the original
 /// C++ BatteryHub, src/drivers/areson.cpp).
 const XTRFY: u16 = 0xFA99;
@@ -87,6 +89,52 @@ fn query(cmd: &HidColl, input: &HidColl) -> Option<(i32, bool)> {
 }
 
 pub fn poll(ctx: &mut PollContext) {
+    let polaris_pair = |pid: u16| -> Option<(HidColl, HidColl)> {
+        if ctx.is_claimed(VID, pid) {
+            return None;
+        }
+        let cmds = ctx.find(VID, pid, |c| c.iface == 1 && c.page() == 0xFF02 && c.usage() == 0x0002 && c.feat_len() as usize >= LEN);
+        let inputs = ctx.find(VID, pid, |c| c.iface == 1 && c.page() == 0xFF01 && c.usage() == 0x0000 && c.in_len() as usize >= LEN);
+        Some((cmds.into_iter().next()?, inputs.into_iter().next()?))
+    };
+    let wired = polaris_pair(POLARIS_WIRED);
+    let wireless = polaris_pair(POLARIS_WIRELESS);
+    if wired.is_some() || wireless.is_some() {
+        let mut active_pid = if wired.is_some() { POLARIS_WIRED } else { POLARIS_WIRELESS };
+        let mut via = if wired.is_some() { "USB cable" } else { "2.4 GHz receiver" };
+        let reading = wired
+            .as_ref()
+            .and_then(|(c, i)| query(c, i))
+            .or_else(|| {
+                let r = wireless.as_ref().and_then(|(c, i)| query(c, i));
+                if r.is_some() {
+                    active_pid = POLARIS_WIRELESS;
+                    via = "2.4 GHz receiver";
+                }
+                r
+            });
+        let base = DeviceStatus {
+            key: format!("areson:{}:{}", hex4(VID), hex4(POLARIS_WIRELESS)),
+            name: "AQIRYS Polaris Wireless".into(),
+            kind: DeviceKind::Mouse,
+            via: via.into(),
+            hw: Some((VID, active_pid)),
+            grace_sec: 1800,
+            ..Default::default()
+        };
+        let s = match reading {
+            Some((percent, charging)) => DeviceStatus { percent, charging, ..base },
+            None => DeviceStatus { connected: false, ..base },
+        };
+        ctx.add(s, VID, active_pid);
+        if wired.is_some() {
+            ctx.claim(VID, POLARIS_WIRED);
+        }
+        if wireless.is_some() {
+            ctx.claim(VID, POLARIS_WIRELESS);
+        }
+    }
+
     for pid in PIDS {
         if ctx.is_claimed(VID, pid) {
             continue;

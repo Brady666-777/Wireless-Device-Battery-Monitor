@@ -38,6 +38,7 @@ const IDC_COPY: i32 = 106;
 const IDC_SEND: i32 = 107;
 const IDC_STATUS: i32 = 108;
 const IDC_NAME: i32 = 109;
+const IDC_LOG: i32 = 110;
 const IDC_CLOSE: i32 = 2; // IDCANCEL: Esc closes the window
 
 // Control styles and messages (plain numbers: the windows crate types them inconsistently).
@@ -60,6 +61,10 @@ const CF_UNICODETEXT: u32 = 13;
 const MODEL_MAX: usize = 80;
 const NOTES_MAX: usize = 500;
 const NAME_MAX: usize = 40;
+const FEEDBACK_MAX: usize = 1000;
+const FEEDBACK_MIN: usize = 10;
+/// The log's newest part that goes into the report file.
+const LOG_BYTES: usize = 200 * 1024;
 
 // Dark theme colours (Windows 11 dark dialogs).
 const DARK_BG: u32 = 0x00202020;
@@ -81,6 +86,8 @@ struct State {
 
 thread_local! {
     static STANDALONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The window is the feedback form, not the device request.
+    static FEEDBACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static STATE: RefCell<State> = RefCell::new(State::default());
 }
 
@@ -90,6 +97,19 @@ fn wnd() -> HWND {
 
 /// Opens the window, or brings it to the front if it is already open.
 pub fn show() {
+    open(false);
+}
+
+/// The feedback form (Send feedback in the menu): what happened, what happened and the log.
+pub fn show_feedback() {
+    open(true);
+}
+
+fn feedback() -> bool {
+    FEEDBACK.with(|f| f.get())
+}
+
+fn open(feedback: bool) {
     unsafe {
         let open = wnd();
         if !open.is_invalid() {
@@ -127,7 +147,8 @@ pub fn show() {
         let work = mi.rcWork;
         let x = work.left + (work.right - work.left - w) / 2;
         let y = work.top + (work.bottom - work.top - h) / 2;
-        let title = HSTRING::from(tr("BatteryHub: request support for a device"));
+        FEEDBACK.with(|f| f.set(feedback));
+        let title = HSTRING::from(if feedback { tr("BatteryHub: send feedback") } else { tr("BatteryHub: request support for a device") });
         if let Ok(h) = CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, &title, style, x, y, w, h, None, None, Some(hinst.into()), None) {
             let _ = ShowWindow(h, SW_SHOW);
             let _ = SetForegroundWindow(h);
@@ -138,7 +159,7 @@ pub fn show() {
 /// Shows the window on its own (`--report`) and returns when it is closed.
 pub fn run_standalone() {
     STANDALONE.with(|q| q.set(true));
-    show();
+    open(std::env::args().any(|a| a == "--feedback"));
     unsafe {
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -231,6 +252,33 @@ fn create_controls() {
     let none = WINDOW_EX_STYLE(0);
     let edge = WS_EX_CLIENTEDGE;
     let tab = WS_TABSTOP.0;
+    if feedback() {
+        add(w!("STATIC"), &tr("Tell us what went wrong or what could be better. The report needs your description and the program's log: they are what lets us find the cause."), 0, -1, L, 12, W, 52, none);
+        add(w!("STATIC"), &trf("What happened? (required, at least {n} characters)", &[("n", &FEEDBACK_MIN.to_string())]), 0, -1, L, 68, W, 18, none);
+        let notes = add(w!("EDIT"), "", ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL.0 | tab, IDC_NOTES, L, 86, W, 96, edge);
+        send(notes, EM_LIMITTEXT, FEEDBACK_MAX, 0);
+        add(w!("STATIC"), &tr("Your name or GitHub name (optional)"), 0, -1, L, 190, W, 18, none);
+        let name = add(w!("EDIT"), "", ES_AUTOHSCROLL | tab, IDC_NAME, L, 208, W, 24, edge);
+        send(name, EM_LIMITTEXT, NAME_MAX, 0);
+        add(w!("STATIC"), "", 0, IDC_LOG, L, 240, W, 34, none);
+        add(w!("STATIC"), &tr("This goes into the GitHub issue (the log is added as a file):"), 0, -1, L, 276, W, 18, none);
+        add(w!("EDIT"), "", ES_MULTILINE | ES_READONLY | WS_VSCROLL.0 | tab, IDC_PREVIEW, L, 294, W, 150, edge);
+        add(w!("STATIC"), "", 0, IDC_STATUS, L, 450, W, 94, none);
+        add(w!("BUTTON"), &tr("Open the log"), tab, IDC_COPY, L, 550, 140, 28, none);
+        add(w!("BUTTON"), &tr("Send"), BS_DEFPUSHBUTTON | tab, IDC_SEND, L + W - 186, 550, 90, 28, none);
+        add(w!("BUTTON"), &tr("Close"), tab, IDC_CLOSE, L + W - 90, 550, 90, 28, none);
+        enable(IDC_SEND, false);
+        let log = crate::applog::tail(LOG_BYTES);
+        set_text(
+            IDC_LOG,
+            &if log.is_empty() {
+                tr("There is no log yet: BatteryHub has not written anything. Use it for a moment and try again.")
+            } else {
+                trf("Log attached: {kb} KB, {lines} lines.", &[("kb", &(log.len() / 1024 + 1).to_string()), ("lines", &log.lines().count().to_string())])
+            },
+        );
+        return;
+    }
     // The intro and the status line leave room for four lines: translations run longer than English.
     let intro = tr("Is one of your devices not shown? Pick it below. Send copies what is shown here and opens the device-requests forum on BatteryHub's Discord: make a new post for the device and paste it there.");
     add(w!("STATIC"), &intro, 0, -1, L, 12, W, 64, none);
@@ -271,8 +319,12 @@ fn selected() -> Option<Candidate> {
     })
 }
 
+fn scanned() -> bool {
+    STATE.with(|s| s.borrow().scanned)
+}
+
 fn device_chosen() -> bool {
-    STATE.with(|s| s.borrow().scanned) && send(item(IDC_DEVICE), CB_GETCURSEL, 0, 0) >= 0
+    scanned() && send(item(IDC_DEVICE), CB_GETCURSEL, 0, 0) >= 0
 }
 
 fn current() -> (Request, Option<Candidate>) {
@@ -294,7 +346,25 @@ fn issue() -> (String, String) {
     (title, body)
 }
 
+/// (what happened, name, device) as typed in the feedback form.
+fn feedback_fields() -> (String, String, Option<Candidate>) {
+    let notes: String = text(IDC_NOTES).replace("\r\n", "\n").chars().take(FEEDBACK_MAX).collect();
+    (notes, text(IDC_NAME).chars().take(NAME_MAX).collect(), None)
+}
+
+fn feedback_texts() -> (String, String) {
+    let (notes, name, device) = feedback_fields();
+    (report::feedback_title(&notes), report::feedback_body(&name, &notes, device.as_ref(), &report::windows_build(), &crate::install::version_label()))
+}
+
 fn update_preview() {
+    if feedback() {
+        let (title, body) = feedback_texts();
+        set_text(IDC_PREVIEW, &format!("{title}\n\n{body}").replace('\n', "\r\n"));
+        let (notes, _, _) = feedback_fields();
+        enable(IDC_SEND, scanned() && notes.trim().chars().count() >= FEEDBACK_MIN && !crate::applog::tail(1).is_empty());
+        return;
+    }
     let (r, _) = current();
     let (title, body) = issue();
     let shown = if r.model.is_empty() { tr("(type the device name)") } else { title };
@@ -304,6 +374,10 @@ fn update_preview() {
 }
 
 fn on_device_changed() {
+    if feedback() {
+        update_preview();
+        return;
+    }
     let c = selected();
     set_text(IDC_MODEL, c.as_ref().map(|c| c.name.as_str()).unwrap_or(""));
     let t = c.as_ref().map(|c| c.type_index()).unwrap_or(TYPES.len() - 1);
@@ -312,20 +386,62 @@ fn on_device_changed() {
 }
 
 fn fill_devices(list: Vec<Candidate>) {
-    let cb = item(IDC_DEVICE);
-    send(cb, CB_RESETCONTENT, 0, 0);
-    for c in &list {
-        send(cb, CB_ADDSTRING, 0, HSTRING::from(c.label()).as_ptr() as isize);
+    if !feedback() {
+        let cb = item(IDC_DEVICE);
+        send(cb, CB_RESETCONTENT, 0, 0);
+        for c in &list {
+            send(cb, CB_ADDSTRING, 0, HSTRING::from(c.label()).as_ptr() as isize);
+        }
+        send(cb, CB_ADDSTRING, 0, HSTRING::from(tr("My device is not in this list")).as_ptr() as isize);
+        enable(IDC_DEVICE, true);
     }
-    send(cb, CB_ADDSTRING, 0, HSTRING::from(tr("My device is not in this list")).as_ptr() as isize);
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         s.cands = list;
         s.scanned = true;
     });
-    enable(IDC_DEVICE, true);
-    set_text(IDC_STATUS, &tr("Pick the device that isn't shown. Devices with a vendor-specific interface or audio are listed first."));
+    if !feedback() {
+        set_text(IDC_STATUS, &tr("Pick the device that isn't shown. Devices with a vendor-specific interface or audio are listed first."));
+    }
     update_preview();
+}
+
+/// Saves the report (description, device report, log) as a file, opens the folder with it and a
+/// filled-in GitHub issue next to it: the issue carries the text, the user drags the file into it.
+/// Nothing leaves the computer until the user presses Submit on GitHub.
+fn send_feedback() {
+    let (title, body) = feedback_texts();
+    let device: Option<Candidate> = None;
+    let list = STATE.with(|s| s.borrow().cands.clone());
+    let file = report::feedback_file(&list, device.as_ref(), &title, &body, &crate::applog::tail(LOG_BYTES));
+    let dir = crate::util::data_dir(crate::install::TASKBAR.short).join("feedback");
+    let _ = std::fs::create_dir_all(&dir);
+    // Only the newest report is kept.
+    if let Ok(old) = std::fs::read_dir(&dir) {
+        for e in old.flatten() {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    let t = crate::dashboard::local(crate::history::now_secs());
+    let path = dir.join(format!("BatteryHub-feedback-{:04}{:02}{:02}-{:02}{:02}{:02}.txt", t.year, t.month, t.day, t.hour, t.minute, t.second));
+    if std::fs::write(&path, file).is_err() {
+        set_text(IDC_STATUS, &tr("The report could not be saved. Please try again."));
+        return;
+    }
+    crate::applog::line(&format!("feedback report saved: {}", path.display()));
+    unsafe {
+        let shown = ShellExecuteW(None, w!("open"), w!("explorer.exe"), &HSTRING::from(format!("/select,\"{}\"", path.display())), None, SW_SHOWNORMAL);
+        let opened = ShellExecuteW(None, w!("open"), &HSTRING::from(report::feedback_issue_url(&title, &body)), None, None, SW_SHOWNORMAL);
+        let _ = shown;
+        set_text(
+            IDC_STATUS,
+            &if opened.0 as isize > 32 {
+                tr("The report is saved as a file and its folder is open. On GitHub, check the issue, drag the file into it and press Submit. The issue is public: leave out anything private.")
+            } else {
+                tr("The browser could not be opened. The report file is in the folder that just opened: send it from there.")
+            },
+        );
+    }
 }
 
 fn copy_to_clipboard(hwnd: HWND, text: &str) -> bool {
@@ -451,7 +567,9 @@ extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     IDC_TYPE if code == CBN_SELCHANGE => update_preview(),
                     IDC_MODEL | IDC_NAME | IDC_NOTES if code == EN_CHANGE => update_preview(),
                     IDC_SEND | 1 /* IDOK: Enter */ => {
-                        if IsWindowEnabled(item(IDC_SEND)).as_bool() {
+                        if IsWindowEnabled(item(IDC_SEND)).as_bool() && feedback() {
+                            send_feedback();
+                        } else if IsWindowEnabled(item(IDC_SEND)).as_bool() {
                             // Requests go to the device-requests forum on Discord: the request is
                             // copied, the forum opened, and the user makes a post for the device.
                             let (title, body) = issue();
@@ -467,6 +585,9 @@ extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                                 },
                             );
                         }
+                    }
+                    IDC_COPY if feedback() => {
+                        let _ = ShellExecuteW(None, w!("open"), w!("notepad.exe"), &HSTRING::from(format!("\"{}\"", crate::applog::path().display())), None, SW_SHOWNORMAL);
                     }
                     IDC_COPY => {
                         let (title, body) = issue();

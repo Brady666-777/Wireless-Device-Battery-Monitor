@@ -173,6 +173,8 @@ pub mod vgn_beiying;
 pub mod vgn_hub;
 pub mod vgn_kc2;
 pub mod via_dongle;
+pub mod scyrox;
+pub mod weikav_nut108;
 pub mod baseus;
 pub mod betop;
 pub mod bloody;

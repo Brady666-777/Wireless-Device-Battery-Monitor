@@ -32,7 +32,9 @@ use crate::hid::{HidColl, HidDev};
 use crate::util::{Deadline, hex4, sleep_ms};
 
 const VID: u16 = 0x3434;
-const RECEIVERS: [u16; 2] = [0xD030, 0xD031];
+/// Lemokey's own vendor id: its 2.4 GHz receiver is a Link receiver under this id (362D:D030, a P1 Pro).
+const LEMOKEY_VID: u16 = 0x362D;
+const RECEIVERS: [(u16, u16); 3] = [(VID, 0xD030), (VID, 0xD031), (LEMOKEY_VID, 0xD030)];
 const LEGACY_REPORT: u8 = 0x51;
 const LEGACY_STATUS: u8 = 0x06;
 const RAW_LEN: usize = 32;
@@ -82,7 +84,7 @@ pub fn parse_slots(r: &[u8]) -> Option<u16> {
     }
     (0..(r[1] as usize).min(5)).find_map(|i| {
         let s = r.get(2 + 5 * i..2 + 5 * i + 5)?;
-        (u16::from_le_bytes([s[0], s[1]]) == VID && s[4] != 0).then(|| u16::from_le_bytes([s[2], s[3]]))
+        (matches!(u16::from_le_bytes([s[0], s[1]]), VID | LEMOKEY_VID) && s[4] != 0).then(|| u16::from_le_bytes([s[2], s[3]]))
     })
 }
 
@@ -119,8 +121,8 @@ fn raw_query(d: &HidDev, cmd: u8, timeout_ms: u64) -> Option<Vec<u8>> {
     None
 }
 
-fn base(key: String, name: &str, kind: DeviceKind, pid: u16) -> DeviceStatus {
-    DeviceStatus { key, name: name.into(), kind, via: "2.4 GHz receiver".into(), hw: Some((VID, pid)), grace_sec: 1800, ..Default::default() }
+fn base(key: String, name: &str, kind: DeviceKind, vid: u16, pid: u16) -> DeviceStatus {
+    DeviceStatus { key, name: name.into(), kind, via: "2.4 GHz receiver".into(), hw: Some((vid, pid)), grace_sec: 1800, ..Default::default() }
 }
 
 fn read_mouse(c: &HidColl) -> Option<MouseReading> {
@@ -176,13 +178,14 @@ fn listen_k10(d: &HidDev) -> Option<KeyboardReading> {
 
 static KB: Mutex<Option<KbState>> = Mutex::new(None);
 
-fn poll_keyboard(ctx: &mut PollContext, rpid: u16) {
-    let colls = ctx.find(VID, rpid, |c| c.page() == 0xFF60 && c.usage() == 0x0061 && c.out_len() as usize == RAW_LEN + 1);
+fn poll_keyboard(ctx: &mut PollContext, vid: u16, rpid: u16) {
+    let colls = ctx.find(vid, rpid, |c| c.page() == 0xFF60 && c.usage() == 0x0061 && c.out_len() as usize == RAW_LEN + 1);
     let Some(d) = colls.iter().find_map(HidDev::open) else { return };
     let Some(slots) = raw_query(&d, CMD_SLOTS, 300) else { return };
     let mut guard = KB.lock().unwrap_or_else(|e| e.into_inner());
     let st = guard.get_or_insert_with(|| KbState { retry: HashMap::new(), answered: HashSet::new(), k10_silent: None });
-    let key = |pid: u16| format!("keychron-kb:{}", hex4(pid));
+    let (brand, generic) = if vid == LEMOKEY_VID { ("lemokey", "Lemokey keyboard") } else { ("keychron", "Keychron keyboard") };
+    let key = |pid: u16| format!("{brand}-kb:{}", hex4(pid));
     let active = parse_slots(&slots);
     let k10 = active == Some(K10_HE_ANSI) || (active.is_none() && lists_k10_ansi(&slots));
     let push = if k10 && st.k10_silent.is_none_or(|t| t.elapsed() >= K10_LISTEN_AGAIN) {
@@ -197,7 +200,7 @@ fn poll_keyboard(ctx: &mut PollContext, rpid: u16) {
         let off: Vec<u16> = st.answered.iter().copied().collect();
         drop(guard);
         for pid in off {
-            ctx.add(DeviceStatus { connected: false, ..base(key(pid), "Keychron keyboard", DeviceKind::Keyboard, rpid) }, VID, rpid);
+            ctx.add(DeviceStatus { connected: false, ..base(key(pid), generic, DeviceKind::Keyboard, vid, rpid) }, vid, rpid);
         }
         return;
     };
@@ -219,16 +222,16 @@ fn poll_keyboard(ctx: &mut PollContext, rpid: u16) {
     let name = match kb {
         0x0A50..=0x0A58 => "Keychron K5 Max",
         0x0A80..=0x0A85 => "Keychron K8 Max",
-        _ => "Keychron keyboard",
+        _ => generic,
     };
     let s = DeviceStatus {
         percent: b.percent as i32,
         millivolts: b.millivolts,
         charging: b.charging,
         full: b.full,
-        ..base(key(kb), name, DeviceKind::Keyboard, rpid)
+        ..base(key(kb), name, DeviceKind::Keyboard, vid, rpid)
     };
-    ctx.add(s, VID, rpid);
+    ctx.add(s, vid, rpid);
 }
 
 /// The Ultra-Link 8K receiver and the cable that speaks the same read.
@@ -274,21 +277,21 @@ fn poll_8k(ctx: &mut PollContext) {
 
 pub fn poll(ctx: &mut PollContext) {
     poll_8k(ctx);
-    for rpid in RECEIVERS {
-        if ctx.is_claimed(VID, rpid) {
+    for (vid, rpid) in RECEIVERS {
+        if ctx.is_claimed(vid, rpid) {
             continue;
         }
-        let colls = ctx.find(VID, rpid, |c| c.page() == 0x008C && c.feat_len() >= 16);
+        let colls = ctx.find(vid, rpid, |c| c.page() == 0x008C && c.feat_len() >= 16);
         if let Some(m) = colls.iter().find_map(read_mouse) {
             let s = DeviceStatus {
                 percent: m.percent as i32,
                 charging: m.charging,
-                ..base(format!("keychron:{}", hex4(m.pid)), mouse_name(m.pid), DeviceKind::Mouse, rpid)
+                ..base(format!("keychron:{}", hex4(m.pid)), mouse_name(m.pid), DeviceKind::Mouse, vid, rpid)
             };
-            ctx.add(s, VID, rpid);
+            ctx.add(s, vid, rpid);
             continue;
         }
-        poll_keyboard(ctx, rpid);
+        poll_keyboard(ctx, vid, rpid);
     }
 }
 
@@ -341,6 +344,12 @@ mod tests {
         r[11] = 0;
         assert_eq!(parse_slots(&r), None);
         assert_eq!(parse_slots(&[0xFF, 0x01]), None);
+        // Lemokey keyboards are listed under their own vendor id (362D).
+        r[2..7].copy_from_slice(&[0x2D, 0x36, 0x50, 0x0A, 0x01]);
+        assert_eq!(parse_slots(&r), Some(0x0A50));
+        r[2..7].copy_from_slice(&[0x34, 0x12, 0x50, 0x0A, 0x01]); // some other vendor
+        r[7..12].fill(0);
+        assert_eq!(parse_slots(&r), None);
     }
 
     #[test]
