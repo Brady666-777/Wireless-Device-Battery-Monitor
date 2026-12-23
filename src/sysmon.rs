@@ -1,5 +1,5 @@
-//! The system sensors of the CPU / GPU / RAM widget: load, memory in use, temperatures and the
-//! network speed.
+//! The system sensors of the CPU / GPU / RAM widget: load, memory in use, temperatures, network
+//! speed and foreground input-method status.
 //!
 //! Everything is read without a kernel driver and without new dependencies:
 //!  * CPU load: `GetSystemTimes` between two reads (kernel time includes idle);
@@ -29,11 +29,15 @@ use windows::Wdk::Graphics::Direct3D::{
 use windows::Win32::Devices::DeviceAndDriverInstallation::{CM_Get_DevNode_PropertyW, CR_SUCCESS, GUID_DEVCLASS_DISPLAY};
 use windows::Win32::Devices::Properties::{DEVPKEY_Device_Address, DEVPKEY_Device_BusNumber, DEVPKEY_Device_PowerData, DEVPROP_TYPE_BINARY, DEVPROPTYPE};
 use windows::Win32::Foundation::{FILETIME, HWND};
+use windows::Win32::Globalization::{GetLocaleInfoW, LOCALE_SNAME};
 use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_ROW2, MIB_IF_TABLE2};
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows::Win32::System::Power::{CM_POWER_DATA, PowerDeviceD0};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::GetSystemTimes;
+use windows::Win32::UI::Input::Ime::{IME_CMODE_NATIVE, IME_CONVERSION_MODE, IME_SENTENCE_MODE, ImmGetContext, ImmGetConversionStatus, ImmReleaseContext};
+use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
+use windows::Win32::UI::WindowsAndMessaging::{GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId};
 
 use crate::device::{DeviceKind, DeviceStatus};
 use crate::drivers::sdi::DevSet;
@@ -55,7 +59,7 @@ pub const GPU_TEMPERATURE_LABEL: &str = n_("GPU temperature");
 
 /// The window the readings go to and the message they arrive as (set once at start-up).
 static TARGET: Mutex<Option<(WindowTarget, u32)>> = Mutex::new(None);
-static ENABLED: Mutex<Sources> = Mutex::new(Sources { loads: false, cpu_temp: false, gpu_temp: false, net: false });
+static ENABLED: Mutex<Sources> = Mutex::new(Sources { loads: false, cpu_temp: false, gpu_temp: false, net: false, input: false });
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// Remembers where the readings go. Call once at start-up.
@@ -89,11 +93,12 @@ pub struct Sources {
     pub cpu_temp: bool,
     pub gpu_temp: bool,
     pub net: bool,
+    pub input: bool,
 }
 
 impl Sources {
     pub fn any(self) -> bool {
-        self.loads || self.cpu_temp || self.gpu_temp || self.net
+        self.loads || self.cpu_temp || self.gpu_temp || self.net || self.input
     }
 }
 
@@ -179,8 +184,66 @@ fn read_loop(target: WindowTarget, msg: u32) {
         } else if let Some(sample) = network_speed(&mut net_prev) {
             items.push(network_sensor(sample));
         }
+        if sources.input
+            && let Some((layout, mode)) = input_method_status()
+        {
+            items.push(input_method_sensor(layout, mode));
+        }
 
         target.post(msg, items);
+    }
+}
+
+fn input_method_sensor(layout: String, mode: &'static str) -> Sensor {
+    let status = DeviceStatus {
+        key: format!("{SYS_PREFIX}input-method"),
+        name: tr("Input method"),
+        kind: DeviceKind::InputMethod,
+        percent: -1,
+        level_text: format!("{layout} · {mode}"),
+        connected: true,
+        ..Default::default()
+    };
+    Sensor { status, memory: None, net: None }
+}
+
+fn input_method_status() -> Option<(String, &'static str)> {
+    unsafe {
+        let window = GetForegroundWindow();
+        if window.0.is_null() {
+            return None;
+        }
+        let thread = GetWindowThreadProcessId(window, None);
+        if thread == 0 {
+            return None;
+        }
+        let layout = GetKeyboardLayout(thread);
+        let locale = (layout.0 as usize & 0xFFFF) as u32;
+        let mut name = [0u16; 85];
+        let len = GetLocaleInfoW(locale, LOCALE_SNAME, Some(&mut name));
+        if len <= 1 {
+            return None;
+        }
+        let layout_name = String::from_utf16_lossy(&name[..len as usize - 1]).to_uppercase();
+
+        let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        let focus = if GetGUIThreadInfo(thread, &mut info).is_ok() && !info.hwndFocus.0.is_null() { info.hwndFocus } else { window };
+        let context = ImmGetContext(focus);
+        let mode = if context.0.is_null() {
+            "A"
+        } else {
+            let (mut conversion, mut sentence) = (IME_CONVERSION_MODE::default(), IME_SENTENCE_MODE::default());
+            let read = ImmGetConversionStatus(context, Some(&mut conversion), Some(&mut sentence)).as_bool();
+            let _ = ImmReleaseContext(focus, context);
+            if !read {
+                "?"
+            } else if conversion.contains(IME_CMODE_NATIVE) {
+                "中"
+            } else {
+                "A"
+            }
+        };
+        Some((layout_name, mode))
     }
 }
 
@@ -727,6 +790,13 @@ pub fn arrow(up: bool, n: i32) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn input_method_reading_shows_layout_and_conversion_mode() {
+        let sensor = input_method_sensor("ZH-CN".into(), "中");
+        assert_eq!(sensor.status.kind, DeviceKind::InputMethod);
+        assert_eq!(sensor.status.level(), "ZH-CN · 中");
+    }
+
     #[test]
     fn tenths_of_a_degree_round_and_nothing_is_not_a_temperature() {
         assert_eq!((super::deci_celsius(513), super::deci_celsius(515), super::deci_celsius(0), super::deci_celsius(60000)), (Some(51), Some(52), None, None));

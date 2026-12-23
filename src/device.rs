@@ -50,6 +50,8 @@ pub enum DeviceKind {
     Memory,
     /// Download and upload speed (sysmon.rs).
     Network,
+    /// The foreground application's keyboard layout and IME mode (sysmon.rs).
+    InputMethod,
 }
 
 impl DeviceKind {
@@ -66,6 +68,7 @@ impl DeviceKind {
             DeviceKind::Other => '\u{E83F}',
             // Not used: device_icon draws these kinds' names as text instead.
             DeviceKind::Cpu | DeviceKind::Gpu | DeviceKind::Memory | DeviceKind::Network => '\u{E83F}',
+            DeviceKind::InputMethod => DeviceKind::Keyboard.glyph(),
         }
     }
 
@@ -88,6 +91,7 @@ impl DeviceKind {
             DeviceKind::Gpu => n_("GPU"),
             DeviceKind::Memory => n_("RAM"),
             DeviceKind::Network => n_("Network"),
+            DeviceKind::InputMethod => n_("Input method"),
             DeviceKind::Other => n_("Device"),
         }
     }
@@ -313,10 +317,10 @@ impl DeviceStatus {
         self.is_full() || (self.is_charging_estimated() && self.percent >= 100)
     }
 
-    /// A system sensor of sysmon.rs (CPU, GPU, RAM): its percent is the load, not a battery
-    /// level, so it takes no battery history, warnings or figures.
+    /// A system reading: its percent is not a battery level, so it takes no battery history,
+    /// warnings or battery figures.
     pub fn is_system(&self) -> bool {
-        matches!(self.kind, DeviceKind::Cpu | DeviceKind::Gpu | DeviceKind::Memory | DeviceKind::Network)
+        matches!(self.kind, DeviceKind::Cpu | DeviceKind::Gpu | DeviceKind::Memory | DeviceKind::Network | DeviceKind::InputMethod)
     }
 
     /// Reading text in the default unit.

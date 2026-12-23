@@ -405,11 +405,11 @@ const ID_BEDTIME_NOT_VIDEOS: usize = 312;
 const ID_BEDTIME_TEST: usize = 313;
 /// "Move several at once": one item per widget, in the order of the bits of `LinkedWidgets`.
 const ID_LINK_FIRST: usize = 320;
-const LINK_NAMES: [&str; 5] = [n_("Devices"), n_("CPU"), n_("RAM"), n_("GPU"), n_("Network")];
-const ID_UNLINK_ALL: usize = 325;
-const ID_SPLIT_DEVICES: usize = 331;
+const LINK_NAMES: [&str; 6] = [n_("Devices"), n_("CPU"), n_("RAM"), n_("GPU"), n_("Network"), n_("Input method")];
+const ID_UNLINK_ALL: usize = 326;
+const ID_SPLIT_DEVICES: usize = 332;
 /// Where the ticked ones go: a side of the taskbar, or after them wherever the next click is.
-const ID_MOVE_TICKED_FIRST: usize = 326;
+const ID_MOVE_TICKED_FIRST: usize = 327;
 const MOVE_TICKED: [(Option<u32>, &str); 5] = [
     (Some(SIDE_RIGHT), n_("Right")),
     (Some(SIDE_ICONS), n_("Next to the icons")),
@@ -426,6 +426,7 @@ const ID_CAPTIONS: usize = 226;
 const ID_NETWORK_SPEED: usize = 227;
 const ID_CPU_ADMIN: usize = 229;
 const ID_TEMPERATURE_TEXT: usize = 228;
+const ID_INPUT_METHOD: usize = 270;
 /// "Turn red from": the temperatures offered (°C), -1 = never. Menu ids from ID_HOT_FIRST on.
 const HOT_CHOICES: [i32; 8] = [-1, 60, 65, 70, 75, 80, 85, 90];
 const ID_HOT_FIRST: usize = 240;
@@ -1045,9 +1046,21 @@ struct Look {
 }
 
 /// The registry names of a look's switches.
-const LOOK_VALUES: [&str; 13] = [
-    "WidgetStyle", "CompactWidget", "WidgetBackground", "ConnectionIcons", "ChargingAnimation", "SystemStats", "LevelColors", "GpuTemperature",
-    "HidePercent", "RingPercent", "ShowBar", "NetworkSpeed", "CpuTemperature",
+const LOOK_VALUES: [&str; 14] = [
+    "WidgetStyle",
+    "CompactWidget",
+    "WidgetBackground",
+    "ConnectionIcons",
+    "ChargingAnimation",
+    "SystemStats",
+    "LevelColors",
+    "GpuTemperature",
+    "HidePercent",
+    "RingPercent",
+    "ShowBar",
+    "NetworkSpeed",
+    "CpuTemperature",
+    "InputMethod",
 ];
 
 impl Look {
@@ -1056,7 +1069,7 @@ impl Look {
         if self.ring { self.ring_percent } else { !self.percent_off }
     }
 
-    fn switches(&self) -> [bool; 13] {
+    fn switches(&self) -> [bool; 14] {
         [
             self.ring,
             self.compact,
@@ -1071,14 +1084,15 @@ impl Look {
             self.show_bar,
             self.sources.net,
             self.sources.cpu_temp,
+            self.sources.input,
         ]
     }
 
     fn from_switches(
-        [ring, compact, background, badges, charge_anim, loads, level_colors, gpu_temp, percent_off, ring_percent, show_bar, net, cpu_temp]: [bool; 13],
+        [ring, compact, background, badges, charge_anim, loads, level_colors, gpu_temp, percent_off, ring_percent, show_bar, net, cpu_temp, input]: [bool; 14],
         hidden: HashSet<String>,
     ) -> Look {
-        let sources = Sources { loads, cpu_temp, gpu_temp, net };
+        let sources = Sources { loads, cpu_temp, gpu_temp, net, input };
         Look { ring, compact, background, badges, charge_anim, sources, level_colors, percent_off, ring_percent, show_bar, hidden }
     }
 
@@ -1087,6 +1101,7 @@ impl Look {
             (DeviceKind::Cpu, Some(_)) => self.sources.cpu_temp,
             (DeviceKind::Gpu, Some(_)) => self.sources.gpu_temp,
             (DeviceKind::Network, _) => self.sources.net,
+            (DeviceKind::InputMethod, _) => self.sources.input,
             _ => self.sources.loads,
         }
     }
@@ -1980,6 +1995,9 @@ fn custom_ring_piece(dev: Option<usize>, path: Option<&str>, d: i32, thick: f32,
 }
 
 fn device_icon(d: &DeviceStatus, font: HFONT, light: bool) -> Mask {
+    if d.kind == DeviceKind::InputMethod {
+        return mask(&DeviceKind::Keyboard.glyph().to_string(), font, light);
+    }
     // The system sensors have drawn icons (no font has all three), as tall as the mouse glyph.
     if d.is_system() {
         let n = mask(&DeviceKind::Mouse.glyph().to_string(), font, light).h.max(8);
@@ -2753,6 +2771,7 @@ impl App {
                 sources.cpu_temp |= other.cpu_temp;
                 sources.gpu_temp |= other.gpu_temp;
                 sources.net |= other.net;
+                sources.input |= other.input;
             }
         }
         sources
@@ -2816,7 +2835,7 @@ impl App {
             }
         }
         for bar in bars {
-            for kind in [DeviceKind::Cpu, DeviceKind::Memory, DeviceKind::Gpu, DeviceKind::Network] {
+            for kind in [DeviceKind::Cpu, DeviceKind::Memory, DeviceKind::Gpu, DeviceKind::Network, DeviceKind::InputMethod] {
                 if !self.sensor_strips.iter().any(|m| m.0 == bar && self.sensor_kinds.get(&(m.1.0 as isize)) == Some(&kind))
                     && let Some(strip) = (if child(bar) { create_strip(bar) } else { create_copy(bar) })
                 {
@@ -4079,6 +4098,7 @@ impl App {
             Some(DeviceKind::Cpu) => "cpu",
             Some(DeviceKind::Gpu) => "gpu",
             Some(DeviceKind::Memory) => "mem",
+            Some(DeviceKind::InputMethod) => "ime",
             _ => "net",
         };
         let name = self.device_strips.get(&(strip.0 as isize)).map_or_else(|| name.to_string(), |k| format!("dev-{}", k.replace('\\', "_")));
@@ -4237,6 +4257,7 @@ impl App {
             Some(DeviceKind::Cpu) => 2u32,
             Some(DeviceKind::Memory) => 4,
             Some(DeviceKind::Gpu) => 8,
+            Some(DeviceKind::InputMethod) => 32,
             Some(_) => 16,
             None => 1,
         };
@@ -8730,7 +8751,13 @@ impl App {
         settings::ORDER_LOCKED.store(self.lock_order, std::sync::atomic::Ordering::Relaxed);
         self.hide_empty = batteryhub::util::reg_get_dword(SETTINGS_KEY, "HideWhenEmpty").unwrap_or(0) != 0;
         let enabled = |name| batteryhub::util::reg_get_dword(SETTINGS_KEY, name).unwrap_or(0) != 0;
-        self.sensor_sources = Sources { loads: enabled("SystemStats"), cpu_temp: enabled("CpuTemperature"), gpu_temp: enabled("GpuTemperature"), net: enabled("NetworkSpeed") };
+        self.sensor_sources = Sources {
+            loads: enabled("SystemStats"),
+            cpu_temp: enabled("CpuTemperature"),
+            gpu_temp: enabled("GpuTemperature"),
+            net: enabled("NetworkSpeed"),
+            input: enabled("InputMethod"),
+        };
         self.split_devices = batteryhub::util::reg_get_dword(SETTINGS_KEY, "SplitDevices").unwrap_or(1) != 0;
         self.split_home = batteryhub::util::reg_get_string(SETTINGS_KEY, "SplitHome").filter(|k| !k.is_empty());
         self.temp_text_off = batteryhub::util::reg_get_dword(SETTINGS_KEY, "HideTemperatureText").unwrap_or(0) != 0;
@@ -9996,7 +10023,7 @@ fn menu_continuation(id: usize, devices: &[DeviceStatus]) -> MenuContinuation {
             || (ID_BEDTIME_BELOW_FIRST..ID_BEDTIME_BELOW_FIRST + BEDTIME_BELOW.len()).contains(&id)
             || (ID_LINK_FIRST..ID_LINK_FIRST + LINK_NAMES.len()).contains(&id)
             || (ID_BEDTIME_FROM_FIRST..ID_BEDTIME_FROM_FIRST + BEDTIME_FROM.len()).contains(&id) => Update,
-        ID_MIRRORING | ID_PS_BLUETOOTH | ID_SYSTEM_STATS | ID_GPU_TEMPERATURE | ID_NETWORK_SPEED
+        ID_MIRRORING | ID_PS_BLUETOOTH | ID_SYSTEM_STATS | ID_GPU_TEMPERATURE | ID_NETWORK_SPEED | ID_INPUT_METHOD
         | ID_POSITION_LEFT | ID_POSITION_RIGHT
         | ID_HEIGHT_UP | ID_HEIGHT_DOWN | ID_LANG_AUTO => Restore,
         id if (ID_HEIGHT_FIRST..ID_HEIGHT_FIRST + HEIGHT_OFFSETS.len()).contains(&id)
@@ -10366,6 +10393,8 @@ unsafe fn show_menu_once(
                 icons.set(pc, ID_SYSTEM_STATS as u32, false, ui::glyph::CHIP);
                 let _ = AppendMenuW(pc, MF_STRING | check(look.sources.net), ID_NETWORK_SPEED, &windows::core::HSTRING::from(tr("Show network speed")));
                 icons.set(pc, ID_NETWORK_SPEED as u32, false, ui::glyph::WIFI);
+                let _ = AppendMenuW(pc, MF_STRING | check(look.sources.input), ID_INPUT_METHOD, &windows::core::HSTRING::from(tr("Show input method status")));
+                icons.set(pc, ID_INPUT_METHOD as u32, false, DeviceKind::InputMethod.glyph());
                 if let Ok(sub) = CreatePopupMenu() {
                     ui::MenuIcons::check_or_icon(sub);
                     // With nothing to read the processor from, the one way to switch it on is
@@ -10812,6 +10841,9 @@ unsafe fn show_menu_once(
                 }
                 ID_SYSTEM_STATS => {
                     with_app(|a| a.set_look(target, None, |l| l.sources.loads = !l.sources.loads));
+                }
+                ID_INPUT_METHOD => {
+                    with_app(|a| a.set_look(target, None, |l| l.sources.input = !l.sources.input));
                 }
                 ID_CPU_TEMPERATURE => {
                     // Switched on with nothing to read it from: administrator rights first.
@@ -13648,11 +13680,21 @@ mod tests {
     #[test]
     fn a_look_keeps_its_switches_in_order() {
         let look = Look { compact: true, sources: Sources { loads: true, ..Default::default() }, ..Default::default() };
-        assert_eq!(look.switches(), [false, true, false, false, false, true, false, false, false, false, false, false, false]);
+        assert_eq!(look.switches(), [false, true, false, false, false, true, false, false, false, false, false, false, false, false]);
         assert_eq!(Look::from_switches(look.switches(), HashSet::new()), look);
         let look = Look { level_colors: true, show_bar: true, sources: Sources { gpu_temp: true, ..Default::default() }, ..Default::default() };
-        assert_eq!(look.switches(), [false, false, false, false, false, false, true, true, false, false, true, false, false]);
+        assert_eq!(look.switches(), [false, false, false, false, false, false, true, true, false, false, true, false, false, false]);
         assert_eq!(Look::from_switches(look.switches(), HashSet::new()), look);
+    }
+
+    #[test]
+    fn input_method_visibility_is_independent_of_system_loads() {
+        let input = DeviceStatus { kind: DeviceKind::InputMethod, ..Default::default() };
+        let mut look = Look::default();
+        assert!(!look.sensor_enabled(&input));
+        look.sources.input = true;
+        assert!(look.sensor_enabled(&input));
+        assert!(!look.sensor_enabled(&DeviceStatus { kind: DeviceKind::Keyboard, ..Default::default() }));
     }
 
     #[test]
