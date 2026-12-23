@@ -53,10 +53,10 @@ in <b>under 1 MB of RAM</b> and under half a second of CPU time a minute.
 
 ## Download
 
-Get **`BatteryHub-Taskbar-Setup-v2.9.exe`** (or the ARM64 one, see below) from the [**latest release**](../../releases/latest), run it and click **Install**.
+Get **`BatteryHub-Taskbar-Setup-v2.9.1.exe`** (or the ARM64 one, see below) from the [**latest release**](../../releases/latest), run it and click **Install**.
 
 - No administrator rights needed (per-user install).
-- **Which file?** Normal PCs (Intel / AMD, x64): `BatteryHub-Taskbar-Setup-v2.9.exe`. Windows on ARM (Snapdragon and the like; *Settings → System → About → System type* says "ARM-based"): `BatteryHub-Taskbar-Setup-v2.9-arm64.exe`. Updates and *Install another version...* fetch the file of the same kind. The ARM64 build is made from the same source but has **not been tested on ARM hardware yet**; the CPU temperature (PawnIO, x86 registers) is not available on ARM, the other sensors and devices are.
+- **Which file?** Normal PCs (Intel / AMD, x64): `BatteryHub-Taskbar-Setup-v2.9.1.exe`. Windows on ARM (Snapdragon and the like; *Settings → System → About → System type* says "ARM-based"): `BatteryHub-Taskbar-Setup-v2.9.1-arm64.exe`. Updates and *Install another version...* fetch the file of the same kind. The ARM64 build is made from the same source but has **not been tested on ARM hardware yet**; the CPU temperature (PawnIO, x86 registers) is not available on ARM, the other sensors and devices are.
 - Already installed? Use *Check for updates...* in the right-click menu, or run the new setup and click **Update**.
 - It does not interfere with the original C++ BatteryHub if you have that installed too.
 - Windows may show a SmartScreen warning because the file is not code-signed: *More info* → *Run anyway*.
