@@ -200,11 +200,22 @@ fn input_method_sensor(layout: String, mode: &'static str) -> Sensor {
         name: tr("Input method"),
         kind: DeviceKind::InputMethod,
         percent: -1,
-        level_text: format!("{layout} · {mode}"),
+        level_text: input_method_label(&layout, mode),
         connected: true,
         ..Default::default()
     };
     Sensor { status, memory: None, net: None }
+}
+
+fn input_method_label(layout: &str, mode: &str) -> String {
+    if matches!(layout, "ZH-CN" | "ZH-SG") {
+        return match mode {
+            "中" => "中拼".into(),
+            "A" => "英".into(),
+            _ => format!("{layout} · {mode}"),
+        };
+    }
+    format!("{layout} · {mode}")
 }
 
 fn input_method_status() -> Option<(String, &'static str)> {
@@ -230,7 +241,7 @@ fn input_method_status() -> Option<(String, &'static str)> {
         let focus = if GetGUIThreadInfo(thread, &mut info).is_ok() && !info.hwndFocus.0.is_null() { info.hwndFocus } else { window };
         let context = ImmGetContext(focus);
         let mode = if context.0.is_null() {
-            "A"
+            "?"
         } else {
             let (mut conversion, mut sentence) = (IME_CONVERSION_MODE::default(), IME_SENTENCE_MODE::default());
             let read = ImmGetConversionStatus(context, Some(&mut conversion), Some(&mut sentence)).as_bool();
@@ -794,7 +805,9 @@ mod tests {
     fn input_method_reading_shows_layout_and_conversion_mode() {
         let sensor = input_method_sensor("ZH-CN".into(), "中");
         assert_eq!(sensor.status.kind, DeviceKind::InputMethod);
-        assert_eq!(sensor.status.level(), "ZH-CN · 中");
+        assert_eq!(sensor.status.level(), "中拼");
+        assert_eq!(input_method_label("ZH-CN", "A"), "英");
+        assert_eq!(input_method_label("EN-US", "A"), "EN-US · A");
     }
 
     #[test]
