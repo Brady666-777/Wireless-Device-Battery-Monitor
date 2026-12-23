@@ -7,7 +7,8 @@ An ultra-lightweight Rust implementation of BatteryHub for Windows, a recode of 
 | File | |
 |---|---|
 | `BatteryHub-Taskbar-Setup-v2.9.exe` | Setup: Install / Update / Uninstall |
-| `SHA256SUMS.txt` | Checksum |
+| `BatteryHub-Taskbar-Setup-v2.9-arm64.exe` | Setup for Windows on ARM |
+| `SHA256SUMS.txt` | SHA256 checksums for both installers |
 
 Already installed? Use *Check for updates...* in the right-click menu (v1.1 and later), or run the new setup and click **Update**. Your settings and autostart choice are kept.
 
