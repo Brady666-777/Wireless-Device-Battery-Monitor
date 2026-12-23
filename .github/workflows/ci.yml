@@ -5,6 +5,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -50,9 +51,18 @@ jobs:
           $env:BH_PAYLOAD_DIR = Join-Path $PWD 'target\aarch64-pc-windows-msvc\release'
           cargo build --release --locked --manifest-path installer/Cargo.toml --target aarch64-pc-windows-msvc
 
+      - name: Package installers and checksums
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          $label = 'v' + ($version -replace '\.0$', '')
+          New-Item -ItemType Directory release | Out-Null
+          Copy-Item installer/target/release/BatteryHub-Taskbar-Setup.exe "release\BatteryHub-Taskbar-Setup-$label.exe"
+          Copy-Item installer/target/aarch64-pc-windows-msvc/release/BatteryHub-Taskbar-Setup.exe "release\BatteryHub-Taskbar-Setup-$label-arm64.exe"
+          Get-ChildItem release\*.exe | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } |
+              Set-Content release\SHA256SUMS.txt -Encoding ascii
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: BatteryHub-Taskbar-Setup
-          path: |
-            installer/target/release/BatteryHub-Taskbar-Setup.exe
-            installer/target/aarch64-pc-windows-msvc/release/BatteryHub-Taskbar-Setup.exe
+          path: release/*
