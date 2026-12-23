@@ -15,6 +15,7 @@ Already installed? Use *Check for updates...* in the right-click menu (v1.1 and 
 
 ### Added
 
+- **Input method status** can show the current input language/layout and Microsoft IME Chinese/English mode; turn it on under *PC sensors* → *Show input method status*.
 - **A picture of your own behind each device's hover card** (*Card background...* in the device's menu). The card colour covers it at 30, 45, 60 or 75 % so the text stays readable; *Use the plain card background* brings the plain card back.
 - **After a new installation BatteryHub asks once** whether new versions should install silently (the automatic check plus *Install updates silently*; both can be changed later in the widget menu).
 - **More devices**, many of them not tried on hardware here. The full list with ids is in the README.
