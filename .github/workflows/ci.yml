@@ -66,3 +66,35 @@ jobs:
         with:
           name: BatteryHub-Taskbar-Setup
           path: release/*
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download release artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: gh run download ${{ github.run_id }} -n BatteryHub-Taskbar-Setup -D release
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag release/* --clobber
+            gh release edit $tag --title "BatteryHub $tag" --notes-file RELEASE_NOTES.md
+          } else {
+            gh release create $tag release/* --title "BatteryHub $tag" --notes-file RELEASE_NOTES.md
+          }

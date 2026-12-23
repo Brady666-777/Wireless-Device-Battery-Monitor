@@ -1,4 +1,4 @@
-# BatteryHub v2.9.1 (Rust)
+# BatteryHub v2.9.2 (Rust)
 
 An ultra-lightweight Rust implementation of BatteryHub for Windows, a recode of [krisgfx9/Wireless-Device-Battery-Monitor](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor). All credit for the original idea, look and device protocols goes to the original project.
 
@@ -6,11 +6,21 @@ An ultra-lightweight Rust implementation of BatteryHub for Windows, a recode of 
 
 | File | |
 |---|---|
-| `BatteryHub-Taskbar-Setup-v2.9.1.exe` | Setup: Install / Update / Uninstall |
-| `BatteryHub-Taskbar-Setup-v2.9.1-arm64.exe` | Setup for Windows on ARM |
+| `BatteryHub-Taskbar-Setup-v2.9.2.exe` | Setup: Install / Update / Uninstall |
+| `BatteryHub-Taskbar-Setup-v2.9.2-arm64.exe` | Setup for Windows on ARM |
 | `SHA256SUMS.txt` | SHA256 checksums for both installers |
 
 Already installed? Use *Check for updates...* in the right-click menu (v1.1 and later), or run the new setup and click **Update**. Your settings and autostart choice are kept.
+
+## New in v2.9.2
+
+### Fixed
+
+- **Improved input method status** (*PC sensors* → *Show input method status*):
+  - Decoupled into a dedicated low-latency watcher (80 ms polling plus immediate refresh on foreground window change) instead of sharing the 2-second system sensor loop.
+  - Replaced cross-process `ImmGetContext` with `ImmGetDefaultIMEWnd` + `SendMessageTimeoutW(WM_IME_CONTROL, IMC_GETOPENSTATUS / IMC_GETCONVERSIONMODE)`, adding UWP `ApplicationFrameWindow` → `CoreWindow` resolution and transient taskbar/self-focus filtering.
+  - Matches Windows taskbar indicator labels (`中拼` / `英拼` for Microsoft Pinyin, `中五` / `英五` for Microsoft Wubi, `中` / `英` for other Chinese IMEs, Traditional Chinese `中注`/`中倉`/`中速`, Japanese `あJ`/`アJ`/`ｱJ`/`AJ`, Korean `가한`/`A한`, and `ENG`/`FRA`/`DEU` for non-IME layouts).
+  - Fixed ring-style rendering so it no longer draws an empty 0% battery ring, and added a dedicated hover card showing the localized layout and IME name.
 
 ## New in v2.9.1
 

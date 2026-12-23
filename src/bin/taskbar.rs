@@ -77,6 +77,8 @@ const WM_RAPOO_PUSH: u32 = WM_APP + 35;
 /// A dashboard control's action waits in `DASH_ACTIONS`: run outside the dashboard's own call, so
 /// its window is not stuck while a dialog is open.
 const WM_DASH_ACTION: u32 = WM_APP + 36;
+/// The foreground input method changed (sysmon.rs's fast watcher).
+const WM_INPUT_METHOD: u32 = WM_APP + 37;
 
 thread_local! {
     /// (the dashboard that asked, device key, menu item), oldest first.
@@ -2784,8 +2786,11 @@ impl App {
         if !sources.net {
             self.net_log.clear();
         }
-        if !sources.any() {
-            self.sensors.clear();
+        if !sources.input {
+            self.sensors.retain(|s| s.status.kind != DeviceKind::InputMethod);
+        }
+        if !sources.system_any() {
+            self.sensors.retain(|s| s.status.kind == DeviceKind::InputMethod);
             self.sensor_log.clear();
         }
     }
@@ -3154,6 +3159,17 @@ impl App {
                 if let Some(c) = bolt_color.filter(|_| !self.ring) {
                     pieces.push(Piece::new(Some(i), mask("\u{E945}", bolt, light), c, alpha, 0));
                 }
+                continue;
+            }
+            if d.kind == DeviceKind::InputMethod {
+                let icon_gap = if vertical { px(2.0) } else { px(4.0) };
+                let mut icon = match custom_piece(Some(i), kept.icon.as_deref(), px(24.0), own, alpha, icon_gap) {
+                    Some(p) => p,
+                    None => Piece::new(Some(i), device_icon(d, icons, light), own, alpha, icon_gap),
+                };
+                icon.glow = glow;
+                pieces.push(icon);
+                pieces.push(Piece::new(Some(i), mask(&d.level(), text, light), fg, alpha, 0));
                 continue;
             }
             if d.kind == DeviceKind::Network {
@@ -6385,16 +6401,53 @@ impl App {
         (w, h, cv.px)
     }
 
+    fn render_input_method_card(&mut self, d: &DeviceStatus) -> (i32, i32, Vec<u32>) {
+        let s = self.scale();
+        let px = |v: f32| (v * s).round() as i32;
+        let light = self.light;
+        let fg = if light { rgb(0, 0, 0) } else { rgb(255, 255, 255) };
+        let dim = if light { rgb(96, 96, 96) } else { rgb(170, 170, 170) };
+        let Some(f) = self.fonts.as_ref() else { return (1, 1, vec![0]) };
+        let (icon_f, name_f, big_f, small_f) = (f.card_icon, f.card_name, f.card_big, f.card_small);
+        let (w, pad) = (px(300.0), px(16.0));
+        let tall = px(200.0);
+        let mut cv = Canvas { w, h: tall, px: vec![0; (w * tall) as usize] };
+        let mut y = pad;
+        let glyph = device_icon(d, icon_f, light);
+        cv.draw(&glyph, pad, y + px(2.0), fg, 255);
+        cv.draw(&mask(&d.name, name_f, light), pad + px(26.0), y, fg, 255);
+        y += px(34.0);
+        let big = mask(&d.level(), big_f, light);
+        cv.draw(&big, pad, y, fg, 255);
+        y += big.h + px(6.0);
+        if let Some(detail) = self.sensors.iter().find(|x| x.status.key == d.key).and_then(|x| x.input_detail.as_deref()) {
+            let max_w = w - 2 * pad;
+            let mut text = detail.to_string();
+            let mut label = mask(&text, small_f, light);
+            let mut chars: Vec<char> = detail.chars().collect();
+            while label.w > max_w && chars.len() > 4 {
+                chars.pop();
+                text = format!("{}…", chars.iter().collect::<String>().trim_end());
+                label = mask(&text, small_f, light);
+            }
+            cv.draw(&label, pad, y, dim, 255);
+            y += label.h + px(2.0);
+        }
+        let h = (y + pad).clamp(1, tall);
+        cv.px.truncate((w * h) as usize);
+        (w, h, cv.px)
+    }
+
     /// Draws the content of the card for one device (name, level, bar, connection, last 24
     /// hours) on a transparent canvas; the rounded background is drawn per frame, so it can
     /// glide and stretch from one device's card to the next.
     fn render_card(&mut self, d: &DeviceStatus, now: u64, age: Option<&str>) -> (i32, i32, Vec<u32>) {
         self.ensure_fonts();
         if d.is_system() {
-            return if d.kind == DeviceKind::Network {
-                self.render_network_card(d)
-            } else {
-                self.render_sensor_card(d)
+            return match d.kind {
+                DeviceKind::Network => self.render_network_card(d),
+                DeviceKind::InputMethod => self.render_input_method_card(d),
+                _ => self.render_sensor_card(d),
             };
         }
         let s = self.scale();
@@ -8670,10 +8723,10 @@ impl App {
     /// drawn again.
     fn on_sys_result(&mut self, mut fresh: Vec<Sensor>) {
         let sources = self.requested_sources();
-        if !sources.any() {
+        if !sources.system_any() {
             return;
         }
-        let first = self.sensors.is_empty() && !fresh.is_empty();
+        let first = !self.sensors.iter().any(|s| s.status.kind != DeviceKind::InputMethod) && !fresh.is_empty();
         self.sensor_log.retain(|key, _| fresh.iter().any(|s| s.status.key == *key));
         for s in fresh.iter_mut() {
             s.status.name = self.names.get(&s.status.key).cloned().unwrap_or_else(|| s.default_name());
@@ -8690,7 +8743,33 @@ impl App {
                 self.net_log.expire(Instant::now());
             }
         }
+        if sources.input
+            && !fresh.iter().any(|s| s.status.kind == DeviceKind::InputMethod)
+            && let Some(input) = self.sensors.drain(..).find(|s| s.status.kind == DeviceKind::InputMethod)
+        {
+            fresh.push(input);
+        }
         self.sensors = fresh;
+        self.sensor_seq += 1;
+        self.paint_sensors();
+        if first {
+            self.sync_sensor_strips();
+        }
+        self.refresh_open_card(true);
+    }
+
+    /// A foreground input-method update arrived from sysmon.rs's fast watcher.
+    fn on_input_method_result(&mut self, mut sensor: Sensor) {
+        if !self.requested_sources().input {
+            return;
+        }
+        let first = !self.sensors.iter().any(|s| s.status.kind == DeviceKind::InputMethod);
+        sensor.status.name = self.names.get(&sensor.status.key).cloned().unwrap_or_else(|| sensor.default_name());
+        if let Some(existing) = self.sensors.iter_mut().find(|s| s.status.kind == DeviceKind::InputMethod) {
+            *existing = sensor;
+        } else {
+            self.sensors.push(sensor);
+        }
         self.sensor_seq += 1;
         self.paint_sensors();
         if first {
@@ -11913,6 +11992,7 @@ fn sensor_rows(mut readings: Vec<DeviceStatus>, order: &[String], ring: bool) ->
             DeviceKind::Cpu => 0,
             DeviceKind::Memory => 1,
             DeviceKind::Network => 3,
+            DeviceKind::InputMethod => 4,
             _ => 2,
         };
         order.iter().position(|key| *key == s.key).unwrap_or(order.len() + default)
@@ -12686,6 +12766,13 @@ extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 }
                 LRESULT(0)
             }
+            WM_INPUT_METHOD => {
+                // The foreground input method changed: sysmon.rs's fast watcher thread.
+                if let Some(sensor) = batteryhub::window_results::take::<Sensor>(hwnd, msg, wp) {
+                    with_app(|a| a.on_input_method_result(sensor));
+                }
+                LRESULT(0)
+            }
             WM_TIMER if wp.0 == TIMER_CARD => {
                 with_app(|a| a.card_step());
                 LRESULT(0)
@@ -12813,6 +12900,9 @@ extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             }
             WM_FOREGROUND => {
                 with_app(|a| {
+                    if a.requested_sources().input {
+                        batteryhub::sysmon::wake_input();
+                    }
                     if a.poll_skipped {
                         a.game_pause(paused_for_game());
                     }
@@ -13225,7 +13315,7 @@ fn main() {
             }
             a.bt_sig = batteryhub::drivers::bluetooth::connection_signature();
             a.start_poll();
-            batteryhub::sysmon::init(main, WM_SYS_DONE);
+            batteryhub::sysmon::init(main, WM_SYS_DONE, WM_INPUT_METHOD);
             a.sync_sensor_thread();
         });
         SetTimer(Some(main), TIMER_POLL, refresh_minutes() * 60_000, None);
