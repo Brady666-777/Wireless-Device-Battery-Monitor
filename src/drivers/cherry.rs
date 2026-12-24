@@ -22,6 +22,8 @@ const MX83_PIDS: [(u16, &str); 2] = [(0x01DA, "USB cable"), (0x01DB, "2.4 GHz re
 const MX30S_POKEMON: u16 = 0x01CF;
 /// "MX 8.2 Xaga Dongle": the same FF1C:0092 collection in its owner's report, not confirmed.
 const MX82_XAGA: u16 = 0x01C3;
+/// The same collection and query in myfinder-device-battery (AGPL, facts only), not confirmed.
+const MX30S_PRO: u16 = 0x0305;
 
 pub fn request() -> [u8; 64] {
     let mut r = [0u8; 64];
@@ -92,17 +94,16 @@ pub fn poll(ctx: &mut PollContext) {
             ctx.add(s, VID, pid);
         }
     }
-    if !ctx.is_claimed(VID, MX82_XAGA)
-        && let Some(Some((percent, charging))) = read(ctx, MX82_XAGA)
-    {
-        let s = DeviceStatus { percent, charging, ..status("cherry:mx82-xaga", "CHERRY MX 8.2 Xaga", MX82_XAGA, "2.4 GHz receiver") };
-        ctx.add(s, VID, MX82_XAGA);
-    }
-    if !ctx.is_claimed(VID, MX30S_POKEMON)
-        && let Some(Some((percent, charging))) = read(ctx, MX30S_POKEMON)
-    {
-        let s = DeviceStatus { percent, charging, ..status("cherry:mx30s-pokemon", "CHERRY MX 3.0S Wireless", MX30S_POKEMON, "2.4 GHz receiver") };
-        ctx.add(s, VID, MX30S_POKEMON);
+    for (pid, key, name) in [
+        (MX82_XAGA, "cherry:mx82-xaga", "CHERRY MX 8.2 Xaga"),
+        (MX30S_POKEMON, "cherry:mx30s-pokemon", "CHERRY MX 3.0S Wireless"),
+        (MX30S_PRO, "cherry:mx30s-pro", "CHERRY MX 3.0S Pro Wireless"),
+    ] {
+        if !ctx.is_claimed(VID, pid)
+            && let Some(Some((percent, charging))) = read(ctx, pid)
+        {
+            ctx.add(DeviceStatus { percent, charging, ..status(key, name, pid, "2.4 GHz receiver") }, VID, pid);
+        }
     }
 }
 
