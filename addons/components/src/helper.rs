@@ -1,20 +1,20 @@
-//! The processor temperature read by BatteryHub itself, for those who allow it.
+//! The processor temperature read by the add-on itself, for those who allow it.
 //!
-//! The registers are reached only through a kernel driver. BatteryHub uses PawnIO (signed,
-//! <https://pawnio.eu>) with its signed modules (`assets/pawnio`), and PawnIO opens only for
-//! administrators. So the widget, which has no such rights, sets up once (one UAC prompt):
+//! The registers are reached only through a kernel driver. The add-on uses PawnIO (signed,
+//! <https://pawnio.eu>) with its signed modules (`pawnio/`), and PawnIO opens only for
+//! administrators. So it sets up once (one UAC prompt), in a folder of Program Files that
+//! BatteryHub makes for it and only administrators can change (docs/ADDONS.md, "Administrator rights"):
 //!  * PawnIO, installed with winget unless it is already there;
-//!  * a copy of this program in Program Files, where only administrators can change it;
-//!  * a task that runs that copy as SYSTEM and does one thing: reads the temperature and puts it
+//!  * a copy of BatteryHub beside BatteryHub's copy of this add-on;
+//!  * a task that runs them as SYSTEM and does one thing: reads the temperature and puts it
 //!    into shared memory that everyone may read. The task has no trigger: the widget starts it
 //!    while it shows the temperature (users may run it, not change it), and the helper ends a few
-//!    seconds after nobody wants it any more, so otherwise BatteryHub is a single process.
-//! Removing takes all of it away again, PawnIO only if BatteryHub installed it.
+//!    seconds after nobody wants it any more.
+//! Removing takes all of it away again, PawnIO only if the add-on installed it.
 //!
-//! An update of BatteryHub leaves the helper's copy as it is (writing it needs administrator
-//! rights). When the helper has to change, `GENERATION` goes up: an older one is then offered for
-//! replacement.
-#![cfg(windows)]
+//! An update of the add-on leaves the helper as it is (writing it needs administrator rights).
+//! When the helper has to change, `GENERATION` goes up: an older one is then offered for
+//! replacement. Until 3.0 the helper was BatteryHub's own, in `OLD_FOLDER`: it goes on working.
 
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -22,19 +22,22 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crate::known_folder;
 use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, WAIT_ABANDONED, WAIT_OBJECT_0};
 use windows::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
 use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFile, PAGE_READWRITE};
+use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::System::Threading::{CreateMutexW, GetExitCodeProcess, INFINITE, OpenMutexW, ReleaseMutex, SYNCHRONIZATION_SYNCHRONIZE, WaitForSingleObject};
 use windows::Win32::UI::Shell::{FOLDERID_LocalAppData, FOLDERID_ProgramFiles, FOLDERID_System, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows::core::{HSTRING, Owned, PCWSTR, w};
 
-pub const HELPER_ARG: &str = "--cpu-temp-helper";
-pub const SETUP_ARG: &str = "--cpu-temp-setup";
-pub const REMOVE_ARG: &str = "--cpu-temp-remove";
+/// BatteryHub runs the add-on's `bh_addon_admin` with these.
+const HELPER_ARGS: &str = "--addon-admin components helper";
+pub const SETUP_ARGS: &str = "--addon-admin components setup";
+pub const REMOVE_ARGS: &str = "--addon-admin components remove";
 
 /// The helper's shared memory: [magic u32][°C i32][Unix seconds i64].
 pub const MAP_NAME: PCWSTR = w!("Global\\BatteryHubCpuTemp");
@@ -44,14 +47,16 @@ const WANTED: PCWSTR = w!("Global\\BatteryHubCpuTempWanted");
 /// Reads (2 s apart) without anybody holding `WANTED` before the helper ends.
 const UNWANTED_READS: u32 = 5;
 
-const FOLDER: &str = "BatteryHub CPU temperature";
+const FOLDER: &str = "BatteryHub add-ons\\components";
+const OLD_FOLDER: &str = "BatteryHub CPU temperature";
 const EXE: &str = "batteryhub-cputemp.exe";
 const TASK: &str = "BatteryHub CPU temperature";
-/// Left in the folder when BatteryHub was the one to install PawnIO.
+/// Left in the folder when the add-on was the one to install PawnIO.
 const OUR_DRIVER: &str = "pawnio-installed-by-batteryhub";
 /// Left in the folder by a setup of this generation of the helper (1 started with Windows and
 /// could not be started by the widget; 2 neither, once the run begun by its setup had ended).
-const GENERATION: &str = "helper-3";
+const GENERATION: &str = "helper-4";
+const OLD_GENERATION: &str = "helper-3";
 /// Who may do what with the task: signed-in users may read and run it, only SYSTEM and
 /// administrators may change it.
 const TASK_ACCESS: &str = "D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;IU)";
@@ -62,28 +67,28 @@ const HELPER_NAME: &str = "CPU temp (BatteryHub helper)";
 const PAWNIO_ID: &str = "namazso.PawnIO";
 const NO_WINDOW: u32 = 0x0800_0000;
 
-const AMD_MODULE: &[u8] = include_bytes!("../assets/pawnio/AMDFamily17.bin");
-const INTEL_MODULE: &[u8] = include_bytes!("../assets/pawnio/IntelMSR.bin");
+const AMD_MODULE: &[u8] = include_bytes!("../pawnio/AMDFamily17.bin");
+const INTEL_MODULE: &[u8] = include_bytes!("../pawnio/IntelMSR.bin");
 
+fn old_folder() -> PathBuf {
+    known_folder(&FOLDERID_ProgramFiles).join(OLD_FOLDER)
+}
+
+/// Where BatteryHub keeps what the add-on has for administrators.
 fn folder() -> PathBuf {
-    crate::install::known_folder(&FOLDERID_ProgramFiles).join(FOLDER)
+    known_folder(&FOLDERID_ProgramFiles).join(FOLDER)
 }
 
-/// The administrator-only copy that runs the task, whether or not it is there.
-pub fn helper_exe() -> PathBuf {
-    folder().join(EXE)
-}
-
-/// The PawnIO modules read x86 registers (MSRs), so there is no processor temperature on ARM.
+/// The PawnIO modules read x86 registers (MSRs); on ARM there is only what Windows says (cputemp.rs).
 pub const SUPPORTED: bool = cfg!(any(target_arch = "x86", target_arch = "x86_64"));
 
 pub fn installed() -> bool {
-    SUPPORTED && helper_exe().exists()
+    SUPPORTED && (folder().join(EXE).exists() || old_folder().join(EXE).exists())
 }
 
 /// Installed, and a helper the widget can work with.
 pub fn ready() -> bool {
-    installed() && folder().join(GENERATION).exists()
+    installed() && (folder().join(GENERATION).exists() || old_folder().join(OLD_GENERATION).exists())
 }
 
 /// `program` with its file description replaced by the helper's, in place (version resources are
@@ -100,9 +105,12 @@ fn renamed(mut program: Vec<u8>) -> Vec<u8> {
     program
 }
 
-/// Runs `exe argument` with administrator rights (the UAC prompt) and waits. None when the user
-/// declined or it could not start.
-pub fn run_elevated(exe: &Path, argument: &str) -> Option<u32> {
+/// Runs BatteryHub with `argument` with administrator rights (the UAC prompt) and waits. None when
+/// the user declined or it could not start.
+pub fn run_elevated(argument: &str) -> Option<u32> {
+    let exe = std::env::current_exe().ok()?;
+    // Its own file is named: the administrator who agrees may be another user, with other add-ons.
+    let argument = format!("{argument} \"{}\"", crate::shared::home().join("addon.dll").display());
     let (file, argument) = (HSTRING::from(exe.as_os_str()), HSTRING::from(argument));
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -127,14 +135,18 @@ fn run(program: &Path, args: &[&str]) -> bool {
     Command::new(program).args(args).creation_flags(NO_WINDOW).status().is_ok_and(|s| s.success())
 }
 
+fn driver_service(verb: &str) {
+    run(&known_folder(&FOLDERID_System).join("sc.exe"), &[verb, "PawnIO"]);
+}
+
 fn schtasks(args: &[&str]) -> bool {
-    run(&crate::install::known_folder(&FOLDERID_System).join("schtasks.exe"), args)
+    run(&known_folder(&FOLDERID_System).join("schtasks.exe"), args)
 }
 
 /// With `show`, winget gets a console window of its own, so the user sees the driver being
 /// downloaded and installed.
 fn winget(verb: &str, extra: &[&str], show: bool) -> bool {
-    let exe = crate::install::known_folder(&FOLDERID_LocalAppData).join(r"Microsoft\WindowsApps\winget.exe");
+    let exe = known_folder(&FOLDERID_LocalAppData).join(r"Microsoft\WindowsApps\winget.exe");
     let mut args = vec![verb, "--id", PAWNIO_ID, "--exact", "--source", "winget", "--silent", "--disable-interactivity", "--accept-source-agreements"];
     args.extend(extra);
     if show { Command::new(&exe).args(&args).status().is_ok_and(|s| s.success()) } else { run(&exe, &args) }
@@ -147,7 +159,7 @@ fn allow_script() -> String {
 }
 
 fn allow_users_to_start() -> bool {
-    let powershell = crate::install::known_folder(&FOLDERID_System).join(r"WindowsPowerShell\v1.0\powershell.exe");
+    let powershell = known_folder(&FOLDERID_System).join(r"WindowsPowerShell\v1.0\powershell.exe");
     run(&powershell, &["-NoProfile", "-NonInteractive", "-Command", &allow_script()])
 }
 
@@ -169,7 +181,7 @@ pub fn want(on: bool, reading: bool) {
     if !reading && ready() && held.1.is_none_or(|at| at.elapsed() >= Duration::from_secs(15)) {
         held.1 = Some(Instant::now());
         use std::os::windows::process::CommandExt;
-        let schtasks = crate::install::known_folder(&FOLDERID_System).join("schtasks.exe");
+        let schtasks = known_folder(&FOLDERID_System).join("schtasks.exe");
         let _ = Command::new(schtasks).args(["/Run", "/TN", TASK]).creation_flags(NO_WINDOW).spawn();
     }
 }
@@ -193,57 +205,65 @@ fn task_xml(exe: &str) -> String {
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
     <RestartOnFailure><Interval>PT1M</Interval><Count>3</Count></RestartOnFailure>
   </Settings>
-  <Actions Context="Author"><Exec><Command>{exe}</Command><Arguments>{HELPER_ARG}</Arguments></Exec></Actions>
+  <Actions Context="Author"><Exec><Command>{exe}</Command><Arguments>{HELPER_ARGS}</Arguments></Exec></Actions>
 </Task>
 "#
     )
 }
 
-/// `--cpu-temp-setup`, run elevated. The exit code: 0 done, 2 no driver, 3 no copy or task.
-pub fn setup() -> i32 {
-    let dir = folder();
-    if std::fs::create_dir_all(&dir).is_err() {
-        return 3;
+/// With administrator rights, in the folder BatteryHub made. The exit code: 0 done, 2 no driver,
+/// 3 no copy or task.
+pub fn setup(dir: &Path) -> i32 {
+    // Set up before 3.0: what it installed stays this add-on's to take away.
+    let mut ours = old_folder().join(OUR_DRIVER).exists();
+    if Driver::open().is_none() {
+        driver_service("start");
     }
     if Driver::open().is_none() {
         let done = winget("install", &["--accept-package-agreements"], true);
         if Driver::open().is_none() && !done {
             return 2;
         }
-        if std::fs::write(dir.join(OUR_DRIVER), b"").is_err() {
-            return 3;
-        }
+        ours = true;
+    }
+    if ours && std::fs::write(dir.join(OUR_DRIVER), b"").is_err() {
+        return 3;
     }
     // A copy from an earlier setup may be running.
     schtasks(&["/End", "/TN", TASK]);
     let Ok(me) = std::env::current_exe().and_then(std::fs::read) else { return 3 };
     let me = renamed(me);
+    let exe = dir.join(EXE);
     let copied = (0..20).any(|_| {
-        std::fs::write(helper_exe(), &me).is_ok() || {
+        std::fs::write(&exe, &me).is_ok() || {
             std::thread::sleep(std::time::Duration::from_millis(150));
             false
         }
     });
     let xml = dir.join("task.xml");
-    let text: Vec<u8> = std::iter::once(0xFEFF).chain(task_xml(&helper_exe().to_string_lossy()).encode_utf16()).flat_map(u16::to_le_bytes).collect();
+    let text: Vec<u8> = std::iter::once(0xFEFF).chain(task_xml(&exe.to_string_lossy()).encode_utf16()).flat_map(u16::to_le_bytes).collect();
     if !copied || std::fs::write(&xml, text).is_err() {
         return 3;
     }
     let created = schtasks(&["/Create", "/TN", TASK, "/XML", &xml.to_string_lossy(), "/F"]);
     let _ = std::fs::remove_file(&xml);
+    if created {
+        let _ = std::fs::remove_dir_all(old_folder());
+    }
     if created && allow_users_to_start() && std::fs::write(dir.join(GENERATION), b"").is_ok() && schtasks(&["/Run", "/TN", TASK]) { 0 } else { 3 }
 }
 
-/// `--cpu-temp-remove`, run elevated: the task, PawnIO if it was ours, and the folder.
-pub fn remove() -> i32 {
-    let dir = folder();
+/// With administrator rights: the task, PawnIO if it was ours, and what the helper was run from.
+/// BatteryHub takes the folder itself away after this.
+pub fn remove(dir: &Path) -> i32 {
     schtasks(&["/End", "/TN", TASK]);
     schtasks(&["/Delete", "/TN", TASK, "/F"]);
-    let driver_gone = !dir.join(OUR_DRIVER).exists() || winget("uninstall", &[], false);
-    // The helper that was just ended may hold its file for a moment; the widget does the removing,
-    // so the folder never holds this process.
+    let ours = [dir, &old_folder()].iter().any(|d| d.join(OUR_DRIVER).exists());
+    let driver_gone = !ours || winget("uninstall", &[], false);
+    // The helper that was just ended may hold its file for a moment.
+    let (exe, old) = (dir.join(EXE), old_folder());
     let gone = (0..20).any(|_| {
-        !dir.exists() || std::fs::remove_dir_all(&dir).is_ok() || {
+        ((!exe.exists() || std::fs::remove_file(&exe).is_ok()) && (!old.exists() || std::fs::remove_dir_all(&old).is_ok())) || {
             std::thread::sleep(std::time::Duration::from_millis(250));
             false
         }
@@ -314,9 +334,10 @@ impl Sensor {
         if let Some(driver) = Driver::load(AMD_MODULE) {
             // The lock other hardware monitors take around these registers.
             let lock = unsafe { Owned::new(CreateMutexW(Some(&everyone("D:(A;;GA;;;WD)")?), false, w!("Global\\Access_PCI")).ok()?) };
-            let name = crate::install::open(windows::Win32::System::Registry::HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", false)
-                .and_then(|k| k.get("ProcessorNameString"))
-                .unwrap_or_default();
+            let mut name = [0u16; 128];
+            let mut size = size_of_val(&name) as u32;
+            let _ = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, w!(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"), w!("ProcessorNameString"), RRF_RT_REG_SZ, None, Some(name.as_mut_ptr().cast()), Some(&mut size)) };
+            let name = crate::from_wide(&name);
             return Some(Sensor::Zen(driver, lock, name));
         }
         Driver::load(INTEL_MODULE).map(Sensor::Intel)
@@ -344,8 +365,8 @@ fn everyone(sddl: &str) -> Option<SECURITY_ATTRIBUTES> {
     Some(SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: descriptor.0, bInheritHandle: false.into() })
 }
 
-/// `--cpu-temp-helper`, run by the task: a reading every 2 s while somebody wants it.
-pub fn serve() -> i32 {
+/// Run by the task: a reading every 2 s while somebody wants it.
+pub fn serve(dir: &Path) -> i32 {
     // SYSTEM writes, everyone reads.
     let Some(access) = everyone("D:(A;;GA;;;SY)(A;;GR;;;WD)") else { return 1 };
     let view = unsafe {
@@ -357,11 +378,20 @@ pub fn serve() -> i32 {
         }
         view.Value.cast::<u8>()
     };
+    // The driver runs only while the temperature is shown (see below).
+    if Driver::open().is_none() {
+        driver_service("start");
+    }
     let mut sensor = None;
     let mut unwanted = 0;
     loop {
         unwanted = if wanted() { 0 } else { unwanted + 1 };
         if unwanted >= UNWANTED_READS {
+            drop(sensor);
+            // Only a driver that this add-on installed: other programs use PawnIO too.
+            if dir.join(OUR_DRIVER).exists() {
+                driver_service("stop");
+            }
             return 0;
         }
         if sensor.is_none() {
@@ -372,7 +402,7 @@ pub fn serve() -> i32 {
             let mut block = [0u8; 16];
             block[..4].copy_from_slice(&MAGIC.to_le_bytes());
             block[4..8].copy_from_slice(&(celsius.round() as i32).to_le_bytes());
-            block[8..].copy_from_slice(&(crate::history::now_secs() as i64).to_le_bytes());
+            block[8..].copy_from_slice(&(crate::now_secs() as i64).to_le_bytes());
             unsafe { std::ptr::copy_nonoverlapping(block.as_ptr(), view, block.len()) };
         }
         std::thread::sleep(std::time::Duration::from_secs(2));
@@ -401,13 +431,13 @@ mod tests {
         let copy = renamed(program.clone());
         assert_eq!(copy.len(), program.len());
         assert!(copy[2..].starts_with(&wide(HELPER_NAME)) && copy.ends_with(b"end"));
-        assert!(include_str!("../build.rs").contains(APP_NAME) && HELPER_NAME.len() <= APP_NAME.len());
+        assert!(include_str!("../../../build.rs").contains(APP_NAME) && HELPER_NAME.len() <= APP_NAME.len());
     }
 
     #[test]
     fn the_task_runs_the_copy_as_system_without_limits() {
         let xml = task_xml(r"C:\Program Files\A & B\x.exe");
-        assert!(!xml.contains("Trigger") && xml.contains("S-1-5-18") && xml.contains("PT0S") && xml.contains("A &amp; B") && xml.contains(HELPER_ARG));
+        assert!(!xml.contains("Trigger") && xml.contains("S-1-5-18") && xml.contains("PT0S") && xml.contains("A &amp; B") && xml.contains(HELPER_ARGS));
         let script = allow_script();
         assert!(script.contains(r"GetFolder('\')") && script.contains(TASK) && script.contains("(A;;FRFX;;;IU)"));
     }

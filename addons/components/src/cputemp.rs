@@ -1,14 +1,15 @@
 //! The processor's temperature, as another program measured it.
 //!
 //! Windows has none for most desktop boards: it sits in the processor's own registers, which only a
-//! kernel driver can read. It comes from BatteryHub's own helper where the user allowed one (see
-//! `cpuhelper.rs`), else from what a monitoring tool publishes in shared memory while it runs:
+//! kernel driver can read. It comes from this add-on's own helper where the user allowed one (see
+//! `helper.rs`), else from what a monitoring tool publishes in shared memory while it runs:
 //!  * Core Temp (`CoreTempMappingObjectEx`; layout as in Rainmeter's Core Temp plugin);
 //!  * HWiNFO with "Shared Memory Support" on (`Global\HWiNFO_SENS_SM2`; layout as in nwinfo);
 //!  * MSI Afterburner with the CPU temperature monitored (`MAHMSharedMemory`, source id 0x80).
 //!
+//! On ARM Windows itself has thermal zones on the chip (`zones`), read when no tool offers one.
+//!
 //! Nothing is written to them and nothing is started.
-#![cfg(windows)]
 
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Memory::{FILE_MAP_READ, MEMORY_BASIC_INFORMATION, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, OpenFileMappingW, UnmapViewOfFile, VirtualQuery};
@@ -21,12 +22,26 @@ const STALE_SECS: i64 = 30;
 
 /// The processor temperature in °C from the first tool that offers one.
 pub fn read() -> Option<i32> {
-    let now = crate::history::now_secs() as i64;
-    copy(crate::cpuhelper::MAP_NAME)
+    let now = crate::now_secs() as i64;
+    copy(crate::helper::MAP_NAME)
         .and_then(|m| own(&m, now))
         .or_else(|| copy(w!("CoreTempMappingObjectEx")).and_then(|m| core_temp(&m)))
         .or_else(|| copy(w!("Global\\HWiNFO_SENS_SM2")).and_then(|m| hwinfo(&m, now)))
         .or_else(|| copy(w!("MAHMSharedMemory")).and_then(|m| afterburner(&m, now)))
+        .or_else(|| if cfg!(target_arch = "aarch64") { hottest(&zones()) } else { None })
+}
+
+/// Windows' thermal zones in tenths of a kelvin. Not on x86: there they are the board's, often a
+/// number that never changes.
+fn zones() -> Vec<(String, f64)> {
+    crate::top::counter(w!("\\Thermal Zone Information(*)\\High Precision Temperature"), std::time::Duration::ZERO)
+}
+
+/// The hottest zone as °C: processor, graphics and memory are one chip there, so its hottest place is
+/// what a processor's temperature says elsewhere.
+/// shortcut: by heat, not by name, as every maker names the zones differently; a list of names once ARM users report them.
+fn hottest(zones: &[(String, f64)]) -> Option<i32> {
+    zones.iter().filter_map(|z| plausible(z.1 / 10.0 - 273.15)).max()
 }
 
 /// A copy of the whole named shared memory, None while nothing offers it.
@@ -67,7 +82,7 @@ fn celsius(value: f64, fahrenheit: bool) -> f64 {
 }
 
 fn own(b: &[u8], now: i64) -> Option<i32> {
-    if u32_at(b, 0)? != crate::cpuhelper::MAGIC || now.saturating_sub(i64::from_le_bytes(at(b, 8)?)) > STALE_SECS {
+    if u32_at(b, 0)? != crate::helper::MAGIC || now.saturating_sub(i64::from_le_bytes(at(b, 8)?)) > STALE_SECS {
         return None;
     }
     plausible(f64::from(i32::from_le_bytes(at(b, 4)?)))
@@ -157,9 +172,28 @@ mod tests {
     }
 
     #[test]
+    fn the_hottest_thermal_zone_is_the_chips_temperature() {
+        let z = |t: &[f64]| hottest(&t.iter().map(|&t| (String::new(), t)).collect::<Vec<_>>());
+        assert_eq!(z(&[3031.5, 3331.5, 2981.5]), Some(60));
+        // Zones that say nothing: 0 K, freezing, far too hot.
+        assert_eq!(z(&[0.0, 2731.5, 9000.0]), None);
+        assert_eq!(z(&[]), None);
+    }
+
+    /// By hand: what this PC's zones say and how long a read takes.
+    #[test]
+    #[ignore]
+    fn this_pcs_zones() {
+        for _ in 0..3 {
+            let t = std::time::Instant::now();
+            println!("{:?} in {:?}", zones(), t.elapsed());
+        }
+    }
+
+    #[test]
     fn the_helpers_reading_counts_while_fresh() {
         let mut b = vec![0u8; 16];
-        put(&mut b, 0, &crate::cpuhelper::MAGIC.to_le_bytes());
+        put(&mut b, 0, &crate::helper::MAGIC.to_le_bytes());
         put(&mut b, 4, &61i32.to_le_bytes());
         put(&mut b, 8, &1000i64.to_le_bytes());
         assert_eq!((own(&b, 1005), own(&b, 1100), own(&[0; 16], 0)), (Some(61), None, None));
