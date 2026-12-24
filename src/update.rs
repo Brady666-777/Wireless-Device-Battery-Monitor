@@ -23,12 +23,12 @@ use windows::core::{HSTRING, PCWSTR};
 
 /// GitHub repository the updates come from (owner/name).
 pub const REPO: &str = "ferloom/Wireless-Device-Battery-Monitor";
-/// Prefix of this processor's setup in a release ("BatteryHub-Taskbar-Setup-v3.0-x64.exe"). The ARM64 one
+/// Prefix of this processor's setup in a release ("BatteryHub-Taskbar-Setup-v3.0.exe"). The ARM64 one
 /// must not start like the x64 one: BatteryHub up to 2.9 takes the first file that does.
 const SETUP_PREFIX: &str = if cfg!(target_arch = "aarch64") { "BatteryHub-Setup-" } else { "BatteryHub-Taskbar-Setup-" };
 
-/// The version in the name of a setup for this processor ("BatteryHub-Taskbar-Setup-v3.0-x64.exe",
-/// without "-x64" up to 2.9; "BatteryHub-Setup-v3.0-arm64.exe").
+/// The version in the name of a setup for this processor ("BatteryHub-Taskbar-Setup-v3.0.exe",
+/// "-x64" may follow the version; "BatteryHub-Setup-v3.0-arm64.exe").
 fn setup_version(name: &str) -> Option<&str> {
     let rest = name.strip_prefix(SETUP_PREFIX)?.strip_prefix('v')?.strip_suffix(".exe")?;
     let version = if cfg!(target_arch = "aarch64") { rest.strip_suffix("-arm64")? } else { rest.strip_suffix("-x64").unwrap_or(rest) };
@@ -710,9 +710,11 @@ mod tests {
     /// The files of 3.0 as build-release.ps1 names them, in either order.
     #[test]
     fn the_setups_are_found_with_the_processor_in_their_names() {
-        let (x64, arm) = ("BatteryHub-Taskbar-Setup-v3.0-x64.exe", "BatteryHub-Setup-v3.0-arm64.exe");
-        let own = if cfg!(target_arch = "aarch64") { arm } else { x64 };
-        for names in [[x64, arm], [arm, x64]] {
+        let (x64, arm) = ("BatteryHub-Taskbar-Setup-v3.0.exe", "BatteryHub-Setup-v3.0-arm64.exe");
+        let later = "BatteryHub-Taskbar-Setup-v3.0-x64.exe"; // understood, for a release that wants it
+        for names in [[x64, arm], [arm, x64], [later, arm]] {
+            let x64 = if names[0] == later { later } else { x64 };
+            let own = if cfg!(target_arch = "aarch64") { arm } else { x64 };
             let sums: String = names.iter().map(|n| format!("{}  {n}\n", "a".repeat(64))).collect();
             let r = release_from_sums(&sums, &format!("https://github.com/{REPO}/releases/download/v3.0/SHA256SUMS.txt")).unwrap();
             assert_eq!((r.setup_name.as_str(), r.version.as_str()), (own, "3.0"));
@@ -722,7 +724,7 @@ mod tests {
             assert_eq!(names.iter().filter(|n| n.starts_with("BatteryHub-Taskbar-Setup-")).collect::<Vec<_>>(), [&x64]);
         }
         let script = include_str!("../build-release.ps1");
-        assert!(script.contains("'BatteryHub-Taskbar-Setup-{0}-x64.exe'") && script.contains("'BatteryHub-Setup-{0}-arm64.exe'"));
+        assert!(script.contains("'BatteryHub-Taskbar-Setup-{0}.exe'") && script.contains("'BatteryHub-Setup-{0}-arm64.exe'"));
     }
 
     #[test]

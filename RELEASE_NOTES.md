@@ -6,7 +6,7 @@ An ultra-lightweight Rust implementation of BatteryHub for Windows, a recode of 
 
 | File | |
 |---|---|
-| `BatteryHub-Taskbar-Setup-v3.0-x64.exe` | Setup for normal PCs (Intel / AMD, x64) |
+| `BatteryHub-Taskbar-Setup-v3.0.exe` | Setup for normal PCs (Intel / AMD, x64) |
 | `BatteryHub-Setup-v3.0-arm64.exe` | Setup for Windows on ARM |
 | `SHA256SUMS.txt` | Checksum |
 
@@ -558,7 +558,7 @@ Many were not tried on hardware here. The full list with ids and notes is in the
 
 | Your PC | File |
 |---|---|
-| **Windows 10 / 11 on Intel or AMD** (almost every PC and laptop) | `BatteryHub-Taskbar-Setup-v3.0-x64.exe` |
+| **Windows 10 / 11 on Intel or AMD** (almost every PC and laptop) | `BatteryHub-Taskbar-Setup-v3.0.exe` |
 | **Windows on ARM** (Snapdragon laptops such as Copilot+ PCs with Snapdragon X, Surface Pro X) | `BatteryHub-Setup-v3.0-arm64.exe` |
 
 Not sure? *Settings -> System -> About -> System type*: "x64-based processor" is the first file, "ARM-based processor" the second. There is no version for macOS or Linux.

@@ -1,5 +1,5 @@
 ﻿# Builds BatteryHub and writes the release files (the only files users download) to release\:
-#   release\BatteryHub-Taskbar-Setup-v1.0-x64.exe    (x64)
+#   release\BatteryHub-Taskbar-Setup-v1.0.exe        (x64)
 #   release\BatteryHub-Setup-v1.0-arm64.exe          (Windows on ARM)
 #   release\SHA256SUMS.txt
 # With -Sign <thumbprint of a certificate in Cert:\CurrentUser\My> the add-ons, the program and the
@@ -23,13 +23,14 @@ function Add-Signature($file) {
     if ($done.Status -ne 'Valid' -or -not $done.TimeStamperCertificate) { throw "signing failed ($file): $($done.StatusMessage)" }
 }
 
-# Two setups, each with its own program embedded: x64 (BatteryHub-Taskbar-Setup-vX-x64.exe) and ARM64
+# Two setups, each with its own program embedded: x64 (BatteryHub-Taskbar-Setup-vX.exe) and ARM64
 # (BatteryHub-Setup-vX-arm64.exe, built natively for ARM64). ARM64 needs:
 # rustup target add aarch64-pc-windows-msvc, and the Visual Studio component
 # "MSVC ... ARM64/ARM64EC build tools".
 # BatteryHub up to 2.9 updates itself with the first BatteryHub-Taskbar-Setup-*.exe of a release:
-# the ARM64 setup must not be called that.
-$kind = @{ 'x86_64-pc-windows-msvc' = 'BatteryHub-Taskbar-Setup-{0}-x64.exe'; 'aarch64-pc-windows-msvc' = 'BatteryHub-Setup-{0}-arm64.exe' }
+# the ARM64 setup must not be called that. 2.9 also reads the version from that name when GitHub limits
+# its requests, so nothing may follow the version (no "-x64").
+$kind = @{ 'x86_64-pc-windows-msvc' = 'BatteryHub-Taskbar-Setup-{0}.exe'; 'aarch64-pc-windows-msvc' = 'BatteryHub-Setup-{0}-arm64.exe' }
 $setups = @{}
 # The official add-ons (addons\) are built first: BatteryHub is built knowing their checksums, so an
 # add-on installed from a file can be checked to be the real one.

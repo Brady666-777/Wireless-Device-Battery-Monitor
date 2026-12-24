@@ -74,10 +74,10 @@ in <b>about 1.5 MB of RAM</b> without add-ons.
 
 ## Download
 
-Get **`BatteryHub-Taskbar-Setup-v3.0-x64.exe`** (or the ARM64 one, see below) from the [**latest release**](../../releases/latest), run it and click **Install**.
+Get **`BatteryHub-Taskbar-Setup-v3.0.exe`** (or the ARM64 one, see below) from the [**latest release**](../../releases/latest), run it and click **Install**.
 
 - No administrator rights needed (per-user install).
-- **Which file?** Normal PCs (Intel / AMD, x64): `BatteryHub-Taskbar-Setup-v3.0-x64.exe`. Windows on ARM (Snapdragon and the like; *Settings → System → About → System type* says "ARM-based"): `BatteryHub-Setup-v3.0-arm64.exe`. Updates and *Install another version...* fetch the file of the same kind. The ARM64 build is made from the same source but has **not been tested on ARM hardware yet**; the CPU temperature there is the hottest thermal zone Windows reports (the whole chip's, not a core's), without a driver, and only where the PC has such zones.
+- **Which file?** Normal PCs (Intel / AMD, x64): `BatteryHub-Taskbar-Setup-v3.0.exe`. Windows on ARM (Snapdragon and the like; *Settings → System → About → System type* says "ARM-based"): `BatteryHub-Setup-v3.0-arm64.exe`. Updates and *Install another version...* fetch the file of the same kind. The ARM64 build is made from the same source but has **not been tested on ARM hardware yet**; the CPU temperature there is the hottest thermal zone Windows reports (the whole chip's, not a core's), without a driver, and only where the PC has such zones.
 - Already installed? Use *Check for updates...* in the right-click menu, or run the new setup and click **Update**.
 - It does not interfere with the original C++ BatteryHub if you have that installed too.
 - **Signing:** from 3.0 on, the program, the setup and the official add-ons are signed. The certificate is new, so Windows may still show a SmartScreen warning at first: *More info* → *Run anyway*. Version 2.9 and older, and test builds, are not signed.
@@ -850,7 +850,7 @@ Requirements: Rust 1.99 or newer (stable, MSVC toolchain; the crates use the 202
 .\build-release.ps1
 ```
 
-This builds the official add-ons, the program, which knows the add-ons' checksums, and a setup with that program embedded (`installer/`, `BH_PAYLOAD_DIR`), for x64 and for ARM64 (native `aarch64-pc-windows-msvc`). It writes `release\BatteryHub-Taskbar-Setup-v3.0-x64.exe`, `BatteryHub-Setup-v3.0-arm64.exe` and `SHA256SUMS.txt`, and the add-ons to `addons\dist\v3.0`. With `-Sign <thumbprint>` everything is signed with that certificate from your Windows certificate store. The version comes from the `VERSION` file (up to four parts, e.g. `1.0.1.1`).
+This builds the official add-ons, the program, which knows the add-ons' checksums, and a setup with that program embedded (`installer/`, `BH_PAYLOAD_DIR`), for x64 and for ARM64 (native `aarch64-pc-windows-msvc`). It writes `release\BatteryHub-Taskbar-Setup-v3.0.exe`, `BatteryHub-Setup-v3.0-arm64.exe` and `SHA256SUMS.txt`, and the add-ons to `addons\dist\v3.0`. With `-Sign <thumbprint>` everything is signed with that certificate from your Windows certificate store. The version comes from the `VERSION` file (up to four parts, e.g. `1.0.1.1`).
 
 | Path | Contents |
 |---|---|
