@@ -23,13 +23,15 @@ use windows::core::{HSTRING, PCWSTR};
 
 /// GitHub repository the updates come from (owner/name).
 pub const REPO: &str = "ferloom/Wireless-Device-Battery-Monitor";
-/// Prefix of this processor's setup in a release ("BatteryHub-Taskbar-Setup-v1.1.exe"). The ARM64 one
+/// Prefix of this processor's setup in a release ("BatteryHub-Taskbar-Setup-v3.0-x64.exe"). The ARM64 one
 /// must not start like the x64 one: BatteryHub up to 2.9 takes the first file that does.
-const SETUP_PREFIX: &str = if cfg!(target_arch = "aarch64") { "BatteryHub-ARM64-Setup-" } else { "BatteryHub-Taskbar-Setup-" };
+const SETUP_PREFIX: &str = if cfg!(target_arch = "aarch64") { "BatteryHub-Setup-" } else { "BatteryHub-Taskbar-Setup-" };
 
-/// The version in the name of a setup for this processor ("BatteryHub-Taskbar-Setup-v2.9.exe").
+/// The version in the name of a setup for this processor ("BatteryHub-Taskbar-Setup-v3.0-x64.exe",
+/// without "-x64" up to 2.9; "BatteryHub-Setup-v3.0-arm64.exe").
 fn setup_version(name: &str) -> Option<&str> {
-    let version = name.strip_prefix(SETUP_PREFIX)?.strip_prefix('v')?.strip_suffix(".exe")?;
+    let rest = name.strip_prefix(SETUP_PREFIX)?.strip_prefix('v')?.strip_suffix(".exe")?;
+    let version = if cfg!(target_arch = "aarch64") { rest.strip_suffix("-arm64")? } else { rest.strip_suffix("-x64").unwrap_or(rest) };
     let parts = version.split('.');
     (parts.clone().count() <= 4 && parts.clone().all(|part| part.bytes().all(|b| b.is_ascii_digit()) && part.parse::<u32>().is_ok()))
         .then_some(version)
@@ -691,18 +693,36 @@ mod tests {
     #[test]
     fn each_processor_takes_only_its_own_setup() {
         let hash = "a".repeat(64);
-        let sums = format!("{hash}  BatteryHub-Taskbar-Setup-v2.9.exe\n{hash}  BatteryHub-ARM64-Setup-v2.9.exe\n");
+        let sums = format!("{hash}  BatteryHub-Taskbar-Setup-v2.9.exe\n{hash}  BatteryHub-Setup-v2.9-arm64.exe\n");
         let url = format!("https://github.com/{REPO}/releases/download/v2.9/SHA256SUMS.txt");
         let r = release_from_sums(&sums, &url).unwrap();
-        let own = if cfg!(target_arch = "aarch64") { "BatteryHub-ARM64-Setup-v2.9.exe" } else { "BatteryHub-Taskbar-Setup-v2.9.exe" };
+        let own = if cfg!(target_arch = "aarch64") { "BatteryHub-Setup-v2.9-arm64.exe" } else { "BatteryHub-Taskbar-Setup-v2.9.exe" };
         assert_eq!((r.setup_name.as_str(), r.version.as_str()), (own, "2.9"));
         let json = |names: &[&str]| {
             let urls: Vec<String> = names.iter().map(|n| format!(r#""browser_download_url":"https://github.com/{REPO}/releases/download/v2.9/{n}""#)).collect();
             format!(r#"{{"tag_name":"v2.9",{}}}"#, urls.join(","))
         };
-        assert_eq!(parse_release(&json(&["BatteryHub-ARM64-Setup-v2.9.exe", "BatteryHub-Taskbar-Setup-v2.9.exe"])).unwrap().setup_name, own);
-        let other = if cfg!(target_arch = "aarch64") { "BatteryHub-Taskbar-Setup-v2.9.exe" } else { "BatteryHub-ARM64-Setup-v2.9.exe" };
+        assert_eq!(parse_release(&json(&["BatteryHub-Setup-v2.9-arm64.exe", "BatteryHub-Taskbar-Setup-v2.9.exe"])).unwrap().setup_name, own);
+        let other = if cfg!(target_arch = "aarch64") { "BatteryHub-Taskbar-Setup-v2.9.exe" } else { "BatteryHub-Setup-v2.9-arm64.exe" };
         assert!(parse_release(&json(&[other])).is_none());
+    }
+
+    /// The files of 3.0 as build-release.ps1 names them, in either order.
+    #[test]
+    fn the_setups_are_found_with_the_processor_in_their_names() {
+        let (x64, arm) = ("BatteryHub-Taskbar-Setup-v3.0-x64.exe", "BatteryHub-Setup-v3.0-arm64.exe");
+        let own = if cfg!(target_arch = "aarch64") { arm } else { x64 };
+        for names in [[x64, arm], [arm, x64]] {
+            let sums: String = names.iter().map(|n| format!("{}  {n}\n", "a".repeat(64))).collect();
+            let r = release_from_sums(&sums, &format!("https://github.com/{REPO}/releases/download/v3.0/SHA256SUMS.txt")).unwrap();
+            assert_eq!((r.setup_name.as_str(), r.version.as_str()), (own, "3.0"));
+            let urls = names.map(|n| format!(r#""browser_download_url":"https://github.com/{REPO}/releases/download/v3.0/{n}""#)).join(",");
+            assert_eq!(parse_release(&format!(r#"{{"tag_name":"v3.0",{urls}}}"#)).unwrap().setup_name, own);
+            // BatteryHub up to 2.9 takes the first file that starts like this: only the x64 one may.
+            assert_eq!(names.iter().filter(|n| n.starts_with("BatteryHub-Taskbar-Setup-")).collect::<Vec<_>>(), [&x64]);
+        }
+        let script = include_str!("../build-release.ps1");
+        assert!(script.contains("'BatteryHub-Taskbar-Setup-{0}-x64.exe'") && script.contains("'BatteryHub-Setup-{0}-arm64.exe'"));
     }
 
     #[test]
@@ -710,12 +730,12 @@ mod tests {
         let hash = |c: char| c.to_string().repeat(64);
         let names = [
             "BatteryHub-Taskbar-Setup-v2.9.exe",
-            "BatteryHub-ARM64-Setup-v2.9.exe",
-            "BatteryHub-Taskbar-Setup-v2.9-x64.exe",
+            "BatteryHub-Setup-v2.9-arm64.exe",
+            "BatteryHub-Taskbar-Setup-v2.9-arm64.exe",
             "BatteryHub-Taskbar-Setup-v2.9-macos.dmg",
             "BatteryHub-Taskbar-Setup-v2.9-linux.tar.gz",
             "BatteryHub-Taskbar-Setup-v2.9-macos.exe",
-            "BatteryHub-ARM64-Setup-v2.9.exe.sig",
+            "BatteryHub-Setup-v2.9-arm64.exe.sig",
             "Other-v2.9.exe",
         ];
         let sums = names.iter().zip("abcdefgh".chars()).map(|(n, c)| format!("{}  {n}\n", hash(c))).collect::<String>();
@@ -827,7 +847,7 @@ mod tests {
 
     #[test]
     fn release_listing_reads_the_next_page_and_deduplicates_versions() {
-        let release = |v| format!(r#"{{"tag_name":"v1.{v}","browser_download_url":"https://github.com/{REPO}/releases/download/v1.{v}/{SETUP_PREFIX}v1.{v}.exe"}}"#);
+        let release = |v| format!(r#"{{"tag_name":"v1.{v}","browser_download_url":"https://github.com/{REPO}/releases/download/v1.{v}/{SETUP_PREFIX}v1.{v}{}.exe"}}"#, if cfg!(target_arch = "aarch64") { "-arm64" } else { "" });
         let first = (2..=51).rev().map(release).collect::<Vec<_>>().join(",");
         let mut requests = 0;
         let list = list_releases_with(|url| {
