@@ -1,0 +1,13 @@
+@decimal = ,
+Microphone = Mikrofon
+Mute or unmute = Wycisz lub odcisz
+Microphone to mute = Mikrofon do wyciszania
+Windows default = Domyślny Windows
+Show with the devices = Pokazuj razem z urządzeniami
+Volume: hold the key and scroll over the microphone = Głośność: przytrzymaj klawisz i kręć kółkiem nad mikrofonem
+Microphone on = Mikrofon włączony
+Muted = Wyciszony
+Click to mute or unmute = Kliknij, aby wyciszyć lub włączyć
+No microphone selected = Nie wybrano mikrofonu
+unplugged = odłączony
+Your microphone on the taskbar: a click mutes and unmutes it = Twój mikrofon na pasku zadań: kliknięcie go wycisza i odcisza

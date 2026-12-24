@@ -1,0 +1,13 @@
+@decimal = .
+Microphone = 麦克风
+Mute or unmute = 静音或取消静音
+Microphone to mute = 要静音的麦克风
+Windows default = Windows 默认
+Show with the devices = 与设备一起显示
+Volume: hold the key and scroll over the microphone = 音量：按住按键并在麦克风上滚动
+Microphone on = 麦克风开启
+Muted = 已静音
+Click to mute or unmute = 点击静音或取消静音
+No microphone selected = 未选择麦克风
+unplugged = 已拔出
+Your microphone on the taskbar: a click mutes and unmutes it = 任务栏上的麦克风：点击即可静音或取消静音

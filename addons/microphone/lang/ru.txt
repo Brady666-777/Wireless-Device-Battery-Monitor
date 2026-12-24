@@ -1,0 +1,13 @@
+@decimal = ,
+Microphone = Микрофон
+Mute or unmute = Выключить или включить звук
+Microphone to mute = Микрофон для отключения
+Windows default = По умолчанию в Windows
+Show with the devices = Показывать вместе с устройствами
+Volume: hold the key and scroll over the microphone = Громкость: зажмите клавишу и крутите колесо над микрофоном
+Microphone on = Микрофон включён
+Muted = Выключен
+Click to mute or unmute = Нажмите, чтобы выключить или включить
+No microphone selected = Микрофон не выбран
+unplugged = отключён
+Your microphone on the taskbar: a click mutes and unmutes it = Ваш микрофон на панели задач: клик выключает и включает его

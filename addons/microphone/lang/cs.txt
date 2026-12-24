@@ -1,0 +1,13 @@
+@decimal = ,
+Microphone = Mikrofon
+Mute or unmute = Ztlumit nebo zapnout
+Microphone to mute = Mikrofon ke ztlumení
+Windows default = Výchozí ve Windows
+Show with the devices = Zobrazit se zařízeními
+Volume: hold the key and scroll over the microphone = Hlasitost: podržte klávesu a točte kolečkem nad mikrofonem
+Microphone on = Mikrofon zapnutý
+Muted = Ztlumeno
+Click to mute or unmute = Kliknutím ztlumíte nebo zapnete
+No microphone selected = Není vybrán žádný mikrofon
+unplugged = odpojeno
+Your microphone on the taskbar: a click mutes and unmutes it = Váš mikrofon na hlavním panelu: kliknutím ho ztlumíte a zapnete

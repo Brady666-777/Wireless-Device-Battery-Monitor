@@ -1,0 +1,13 @@
+@decimal = ,
+Microphone = Mikrofon
+Mute or unmute = Némítás vagy visszakapcsolás
+Microphone to mute = Némítandó mikrofon
+Windows default = Windows alapértelmezett
+Show with the devices = Megjelenítés az eszközökkel
+Volume: hold the key and scroll over the microphone = Hangerő: tartsd a billentyűt, és görgess a mikrofon fölött
+Microphone on = Mikrofon bekapcsolva
+Muted = Némítva
+Click to mute or unmute = Kattints a némításhoz vagy feloldáshoz
+No microphone selected = Nincs mikrofon kiválasztva
+unplugged = leválasztva
+Your microphone on the taskbar: a click mutes and unmutes it = A mikrofonod a tálcán: kattintásra némul és visszakapcsol

@@ -1,0 +1,13 @@
+@decimal = ,
+Microphone = Microfon
+Mute or unmute = Dezactivează sau activează sunetul
+Microphone to mute = Microfon de oprit
+Windows default = Implicit Windows
+Show with the devices = Afișează împreună cu dispozitivele
+Volume: hold the key and scroll over the microphone = Volum: ține tasta și derulează peste microfon
+Microphone on = Microfon pornit
+Muted = Oprit
+Click to mute or unmute = Clic pentru a opri sau porni sunetul
+No microphone selected = Niciun microfon selectat
+unplugged = deconectat
+Your microphone on the taskbar: a click mutes and unmutes it = Microfonul tău pe bara de activități: un clic îl oprește și îl pornește

@@ -1,0 +1,13 @@
+@decimal = ,
+Microphone = Microfone
+Mute or unmute = Silenciar ou ativar
+Microphone to mute = Microfone para silenciar
+Windows default = Padrão do Windows
+Show with the devices = Mostrar com os dispositivos
+Volume: hold the key and scroll over the microphone = Volume: segure a tecla e role sobre o microfone
+Microphone on = Microfone ligado
+Muted = Silenciado
+Click to mute or unmute = Clique para silenciar ou ativar
+No microphone selected = Nenhum microfone selecionado
+unplugged = desconectado
+Your microphone on the taskbar: a click mutes and unmutes it = Seu microfone na barra de tarefas: um clique silencia e reativa

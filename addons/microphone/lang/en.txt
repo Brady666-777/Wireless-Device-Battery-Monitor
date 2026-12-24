@@ -1,0 +1,13 @@
+@decimal = .
+Microphone = Microphone
+Mute or unmute = Mute or unmute
+Microphone to mute = Microphone to mute
+Windows default = Windows default
+Show with the devices = Show with the devices
+Volume: hold the key and scroll over the microphone = Volume: hold the key and scroll over the microphone
+Microphone on = Microphone on
+Muted = Muted
+Click to mute or unmute = Click to mute or unmute
+No microphone selected = No microphone selected
+unplugged = unplugged
+Your microphone on the taskbar: a click mutes and unmutes it = Your microphone on the taskbar: a click mutes and unmutes it

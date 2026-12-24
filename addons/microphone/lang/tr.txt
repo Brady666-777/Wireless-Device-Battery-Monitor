@@ -1,0 +1,13 @@
+@decimal = ,
+Microphone = Mikrofon
+Mute or unmute = Sesi kapat veya aç
+Microphone to mute = Kapatılacak mikrofon
+Windows default = Windows varsayılanı
+Show with the devices = Cihazlarla birlikte göster
+Volume: hold the key and scroll over the microphone = Ses düzeyi: tuşu basılı tutup mikrofonun üzerinde kaydırın
+Microphone on = Mikrofon açık
+Muted = Sessizde
+Click to mute or unmute = Sesi kapatmak veya açmak için tıkla
+No microphone selected = Mikrofon seçilmedi
+unplugged = bağlı değil
+Your microphone on the taskbar: a click mutes and unmutes it = Görev çubuğunda mikrofonun: tıklama sesini kapatır ve açar

@@ -1,0 +1,13 @@
+@decimal = ,
+Microphone = Mikrofon
+Mute or unmute = Bisukan atau bunyikan
+Microphone to mute = Mikrofon untuk dibisukan
+Windows default = Bawaan Windows
+Show with the devices = Tampilkan bersama perangkat
+Volume: hold the key and scroll over the microphone = Volume: tahan tombol dan gulir di atas mikrofon
+Microphone on = Mikrofon aktif
+Muted = Dibisukan
+Click to mute or unmute = Klik untuk membisukan atau membunyikan
+No microphone selected = Tidak ada mikrofon yang dipilih
+unplugged = terputus
+Your microphone on the taskbar: a click mutes and unmutes it = Mikrofon Anda di bilah tugas: satu klik membisukan dan membunyikannya
