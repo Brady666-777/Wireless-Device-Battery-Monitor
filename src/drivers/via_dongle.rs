@@ -26,6 +26,9 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0};
+use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
+use windows::core::{Owned, w};
 
 use crate::device::{DeviceKind, DeviceStatus, PollContext};
 use crate::hid::{self, HidColl, HidDev};
@@ -34,6 +37,51 @@ use crate::util::Deadline;
 const VID: u16 = 0x36B0;
 const DONGLE: u16 = 0x3002;
 const REPLY_MS: u64 = 600;
+
+// The taskbar and dashboard live in different processes. Never start a PMO battery
+// session midway through a VIA transaction on the same USB interface.
+pub(crate) struct WaveSession(Owned<HANDLE>);
+
+impl WaveSession {
+    pub(crate) fn acquire(timeout_ms: u32) -> Option<Self> {
+        Self::named(w!("Local\\BatteryHub.Wave75.USB"), timeout_ms)
+    }
+
+    pub(crate) fn named(name: windows::core::PCWSTR, timeout_ms: u32) -> Option<Self> {
+        unsafe {
+            let handle = Owned::new(CreateMutexW(None, false, name).ok()?);
+            match WaitForSingleObject(*handle, timeout_ms) {
+                WAIT_OBJECT_0 | WAIT_ABANDONED => Some(Self(handle)),
+                _ => None,
+            }
+        }
+    }
+}
+
+impl Drop for WaveSession {
+    fn drop(&mut self) {
+        unsafe { let _ = ReleaseMutex(*self.0); }
+    }
+}
+
+pub(crate) const WAVE: (u16, u16) = (VID, 0x3009);
+pub(crate) const RX: (u16, u16) = (VID, DONGLE);
+
+pub(crate) fn wave_name(name: &str) -> bool {
+    let n = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+    ["wave75", "pmowave75", "wobkeywave75", "pmokeywave75"]
+        .iter()
+        .any(|p| n.strip_prefix(p).is_some_and(|tail| matches!(tail, "" | "rgb" | "pro" | "prorgb" | "keyboard" | "norgb")))
+}
+
+pub(crate) fn wave_cable(c: &HidColl) -> bool {
+    (c.vid, c.pid) == WAVE
+        && (c.iface == 1 || c.out_len() == 33)
+        && c.page() == 0xff60
+        && c.usage() == 0x61
+        && matches!(c.out_len(), 33 | 65)
+        && c.out_len() == c.in_len()
+}
 
 /// pmohub.cn's keyboards (protocol 1): their cable product id, also reported as paired by the dongle.
 const PMO_BOARDS: [(u16, &str); 4] = [(0x3009, "WAVE 75"), (0x3004, "Aurora 80"), (0x302B, "PMO P75"), (0x3012, "PMO 80")];
@@ -84,11 +132,11 @@ pub fn pmo_paired(start: &[u8]) -> Option<u16> {
 
 /// The level from the reply to GET_BATTERY.
 pub fn pmo_level(r: &[u8]) -> Option<i32> {
-    (pmo_ok(r) && r[8] <= 100).then_some(r[8] as i32)
+    (pmo_ok(r) && r[8] <= 100).then(|| r[8] as i32)
 }
 
 /// Some((level, paired keyboard pid)) when the PMO firmware answered.
-fn pmo_query(d: &HidDev) -> Option<(i32, Option<u16>)> {
+pub(crate) fn pmo_query(d: &HidDev) -> Option<(i32, Option<u16>)> {
     let out = d.coll().out_len() as usize;
     let len = (out - 1 - 8) as u8; // 0x18 on the dongle, 0x38 on the cable
     let start = frame(out, &[0xAA, 0x10, 0, 0, len]);
@@ -204,29 +252,48 @@ fn status(key_pid: u16, name: String, via: &str, level: i32, hw: (u16, u16)) -> 
     }
 }
 
-/// A PMO Hub keyboard on its USB cable. Returns true when one answered.
+/// A VIA board may have no PMO battery reading. Only a unique, named Wave
+/// can be exposed for configuration on its own (the PID is shared).
+fn wave_without_battery(colls: &[HidColl], name: impl Fn(&HidColl) -> String) -> Option<DeviceStatus> {
+    let [c] = colls else { return None };
+    if !wave_cable(c) || !wave_name(&name(c)) {
+        return None;
+    }
+    Some(status(WAVE.1, "WAVE 75".into(), "USB cable", -1, WAVE))
+}
+
+/// Returns true when a keyboard was found on the cable.
 fn poll_cable(ctx: &mut PollContext, pid: u16) -> bool {
     if ctx.is_claimed(VID, pid) {
         return false;
     }
-    let colls = ctx.find(VID, pid, is_raw_hid);
+    let colls = ctx.find(VID, pid, |c| is_raw_hid(c) || wave_cable(c));
     if colls.is_empty() {
         forget(pid); // unplugged: start fresh when it comes back
         return false;
     }
-    if !with_state(pid, |st| due(st)) {
-        return false;
-    }
-    // A level of 0 on the cable is no battery at all: other wired keyboards share these ids (e.g.
-    // the TMKB T68E on 36B0:3009, issue #434) and answer 0; a PMO keyboard charges on its cable.
-    let found = colls.iter().find_map(|c| HidDev::open(c).and_then(|d| pmo_query(&d))).filter(|(level, _)| *level > 0);
-    let Some((level, _)) = found else {
+    if with_state(pid, |st| due(st)) {
+        let _session = if pid == WAVE.1 {
+            // Skip a busy poll without counting it as a missed battery response.
+            let Some(session) = WaveSession::acquire(0) else { return true };
+            Some(session)
+        } else {
+            None
+        };
+        // Other wired keyboards (TMKB T68E, issue #434) answer 0 on this PID.
+        let found = colls.iter().filter(|c| is_raw_hid(c)).find_map(|c| HidDev::open(c).and_then(|d| pmo_query(&d)));
+        if let Some((level, _)) = found.filter(|(level, _)| *level > 0) {
+            with_state(pid, |st| answered(st, Proto::Pmo));
+            ctx.add(status(pid, pmo_name(pid).unwrap_or("Wireless keyboard").into(), "USB cable", level, (VID, pid)), VID, pid);
+            return true;
+        }
         with_state(pid, missed);
-        return false;
-    };
-    with_state(pid, |st| answered(st, Proto::Pmo));
-    ctx.add(status(pid, pmo_name(pid).unwrap_or("Wireless keyboard").into(), "USB cable", level, (VID, pid)), VID, pid);
-    true
+    }
+    if let Some(wave) = wave_without_battery(&colls, hid::product_string) {
+        ctx.add(wave, VID, pid);
+        return true;
+    }
+    false
 }
 
 fn poll_dongle(ctx: &mut PollContext, cable_answered: bool) {
@@ -287,6 +354,17 @@ pub fn poll(ctx: &mut PollContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_unique_wave_usb_interface_can_appear_without_a_battery() {
+        let c = HidColl { vid: VID, pid: WAVE.1, iface: 1, usage_page: 0xff60, usage_id: 0x61, input_len: 33, output_len: 33, ..Default::default() };
+        let usb = std::slice::from_ref(&c);
+        let s = wave_without_battery(usb, |_| "WAVE 75 RGB".into()).unwrap();
+        assert_eq!((s.key.as_str(), s.hw, s.percent), ("via:36b0:3009", Some(WAVE), -1));
+        assert!(wave_without_battery(usb, |_| "TMKB T68E".into()).is_none());
+        assert!(wave_without_battery(&[c.clone(), c.clone()], |_| "WAVE 75".into()).is_none());
+        assert!(wave_without_battery(&[HidColl { pid: DONGLE, ..c }], |_| "WAVE 75".into()).is_none());
+    }
 
     #[test]
     fn pmo_replies() {
