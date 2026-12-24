@@ -32,8 +32,11 @@ const BIT7_PADS: [u16; 3] = [0x1141, 0x105A, 0x10BE];
 /// say Cyclone (HaloBattery, providers/gamesir.py, its issue #221).
 const CYCLONE_CHARGING: u16 = 0x0575;
 
+/// A standard G7 Pro's receiver with the same collection in its owner's report: left to XInput until it answers.
+const G7_UNCONFIRMED: u16 = 0x100A;
+
 /// (product, on its cable, name, command byte after 0F) of the pads that send report 12.
-const PADS: [(u16, bool, &str, u8); 17] = [
+const PADS: [(u16, bool, &str, u8); 18] = [
     // The standard edition's receiver: its owner's captures carry 97 % and 94 % in byte 36 of this report.
     (0x1035, false, "GameSir G7 Pro 8K", 0xF2),
     (CABLE, true, "GameSir G7 Pro 8K", 0xF2),
@@ -52,6 +55,7 @@ const PADS: [(u16, bool, &str, u8); 17] = [
     (0x10CE, false, "GameSir G7 Pro", 0x0B),
     (0x10FD, true, "GameSir G7 Pro", 0x0B),
     (0x10FE, false, "GameSir G7 Pro", 0x0B),
+    (G7_UNCONFIRMED, false, "GameSir G7 Pro", 0x0B),
 ];
 
 pub fn supports(vid: u16, pid: u16) -> bool {
@@ -154,6 +158,8 @@ pub fn poll(ctx: &mut PollContext) {
         if let Some((percent, charging)) = colls.iter().find_map(|c| query(c, command)) {
             status.percent = percent;
             status.charging = charging;
+        } else if pid == G7_UNCONFIRMED {
+            continue;
         } else {
             status.connected = false;
         }

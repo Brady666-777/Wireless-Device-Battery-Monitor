@@ -10,7 +10,7 @@ use crate::drivers::hitscan::{Reading, query};
 
 const VID: u16 = 0x258A;
 /// (product, name, cable). Cables first: a charging mouse is listed once.
-const MODELS: [(u16, &str, bool); 15] = [
+const MODELS: [(u16, &str, bool); 16] = [
     (0x2011, "Glorious Model O Wireless", true),
     (0x2012, "Glorious Model D Wireless", true),
     (0x2013, "Glorious Model O- Wireless", true),
@@ -25,6 +25,7 @@ const MODELS: [(u16, &str, bool); 15] = [
     (0x2025, "Glorious Model D- Wireless", false),
     // Its 2.4 GHz receiver, as read by github.com/Rodrigo-200/GloriousBatteryMonitor-Go (its PR 75).
     (0x2027, "Glorious Model O PRO Wireless", false),
+    (0x2029, "Glorious Model D PRO Wireless", false),
     (0x2033, "Glorious Model O 2 Wireless", false),
     (0x2034, "Glorious Model D 2 PRO", false),
     (0x2036, "Glorious Model D 2 PRO", false),
