@@ -1,4 +1,4 @@
-# BatteryHub v2.9 (Rust)
+# BatteryHub v3.0 (Rust)
 
 An ultra-lightweight Rust implementation of BatteryHub for Windows, a recode of [krisgfx9/Wireless-Device-Battery-Monitor](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor). All credit for the original idea, look and device protocols goes to the original project.
 
@@ -6,10 +6,64 @@ An ultra-lightweight Rust implementation of BatteryHub for Windows, a recode of 
 
 | File | |
 |---|---|
-| `BatteryHub-Taskbar-Setup-v2.9.exe` | Setup: Install / Update / Uninstall |
+| `BatteryHub-Taskbar-Setup-v3.0.exe` | Setup for normal PCs (Intel / AMD, x64) |
+| `BatteryHub-ARM64-Setup-v3.0.exe` | Setup for Windows on ARM |
 | `SHA256SUMS.txt` | Checksum |
 
 Already installed? Use *Check for updates...* in the right-click menu (v1.1 and later), or run the new setup and click **Update**. Your settings and autostart choice are kept.
+
+## New in v3.0
+
+The biggest update so far: a new window for everything, widgets you can put anywhere, add-ons, and settings for your mouse and keyboard.
+
+**Updating from 2.9:** your settings, history and autostart stay. The PC sensors (CPU, GPU, RAM, temperatures, network) are now an add-on. If you had them on, BatteryHub installs it by itself.
+
+### Added
+
+- **Add-ons**, each installed, updated and removed on its own:
+  - **Components:** CPU, GPU, RAM, temperatures and network speed on the taskbar.
+  - **Music:** what is playing with the player's buttons, in four looks on the desktop or on the whole screen, and the lyrics if you switch them on.
+  - **Microphone:** a click mutes and unmutes it.
+  - **Write your own** in any language, and add others' from a file or a GitHub link. The guide is [docs/ADDONS.md](docs/ADDONS.md). Unofficial add-ons are not checked by BatteryHub: use only those you trust.
+- **Widgets anywhere.** Each device is a widget of its own. Drag it along the taskbar or onto the desktop, join several into one, lock them, show them on every monitor or hide them in full screen.
+- **A new BatteryHub window** with all devices, their history and statistics, the settings, a quick tour and 28 colour themes.
+- **Mouse settings:** DPI stages, polling rate, lift-off distance, auto sleep and the low battery threshold, as far as your mouse offers them. Most models were not tried on hardware here.
+- **Keyboard settings:** key mapping and lighting on the PMO Wave 75 (USB and VIA firmware) and the MCHOSE G75 PRO V2.
+- **Noise control for Sony headphones:** noise cancelling, ambient sound or off.
+- **Tests** for a mouse, a keyboard and a gamepad.
+- **Notifications:** an evening charging reminder that waits for your game or film to end, a notice when a device is fully charged, and low-battery warnings again at 10 % and 5 %.
+- **Hover delay** for the card, by [GooDAnDReaDY](https://github.com/GooDAnDReaDY) (#1276).
+- **Idle Bluetooth controllers** can be disconnected after 10 to 60 minutes.
+- **Try to read unknown devices** (experimental, off by default).
+- **Send feedback** from the Help menu, with the log attached if you want.
+- **A setup for Windows on ARM.** It has not been tested on ARM hardware yet.
+- **Signed:** 3.0 is the first signed release. The certificate is new, so SmartScreen may still ask at first.
+
+### New devices
+
+Many were not tried on hardware here. The full list with ids and notes is in the README.
+
+- **Mice:** Havit Houyi M4 Pro X ([gleisongdb](https://github.com/gleisongdb), #1230), Attack Shark G3 Pro ([serge-create](https://github.com/serge-create), #1320), AUSDOM mice ([wuxingx](https://github.com/wuxingx), #1328), QwertyKey QKM1 ([SergiuDavid](https://github.com/SergiuDavid), #1337), AQIRYS Polaris and Genesis Zircon 880 Pro ([nynja13](https://github.com/nynja13), #1290), Rapoo VT3S Max ([GooDAnDReaDY](https://github.com/GooDAnDReaDY), #1289), SCYROX V12M Ultra, Thunderobot ML903, Philips Evnia SPK9418, Ninjutso Sora V2 8K, Glorious Series One PRO and Model I 2 Wireless, and more.
+- **Keyboards:** WEIKAV NUT108 ([hotterinc](https://github.com/hotterinc), #1281), Redragon K673 PRO ([mmaatteusz](https://github.com/mmaatteusz), #1282), IQUNIX F97 ([gjhwssg](https://github.com/gjhwssg), #1322), MCHOSE K99 ([acyzh233](https://github.com/acyzh233), #1243), ROG Strix Morph 96 ([GooDAnDReaDY](https://github.com/GooDAnDReaDY), #1285) and Strix Scope RX TKL, ATK Z87, CHERRY MX 8.2 TMR, and more.
+- **Headsets and earbuds:** OPPO / OnePlus / realme earbuds ([Zhaoyi-ya](https://github.com/Zhaoyi-ya), #1280), Turtle Beach Stealth Pro II ([fadeinflames](https://github.com/fadeinflames), #1218, and [GooDAnDReaDY](https://github.com/GooDAnDReaDY), #1278, #1283), IO Graphite 2 Pro ([Srenko](https://github.com/Srenko), #1266), Logitech G PRO X 3, JBL Quantum 520 / 650 / 850 / 950, ROG Delta S Wireless, Dark Project HS5 V2, MCHOSE R9, and more.
+- **Controllers:** Lenovo Legion Go ([josete734](https://github.com/josete734), #1274), Flydigi Apex 4, 8BitDo Pro 3, GameSir Cyclone 3 and G7 Pro, ZD Ultimate Legend, and more.
+
+### Fixed
+
+- **A headset could keep the PC awake**, by [GooDAnDReaDY](https://github.com/GooDAnDReaDY) (#1277).
+- **WLMOUSE Beast X 4K** detection and charging, by [lishuoxyz](https://github.com/lishuoxyz) (#1252); **Rainy 75 V2**, by [008wudi](https://github.com/008wudi) (#1246).
+- **AULA SC580SE** was read only once, by [Junhao43](https://github.com/Junhao43) (#1351); **XIBERIA K06S** stayed at 100 %, by [Lbt777](https://github.com/Lbt777) (#1332).
+- **SteelSeries** headsets could take another command's reply for the level (#1303), and **sleeping Razer mice** lost their last level (#1310), by [regueiroangel](https://github.com/regueiroangel).
+- **BlackShark V3** headsets are shown offline when the link drops, by [Planetes1mal](https://github.com/Planetes1mal) (#1202).
+- **YUNZII and Qwertykeys NEO keyboards** were shown as mice on Bluetooth, by [karanshukla](https://github.com/karanshukla) (#1242).
+- **Autostart** says why it does nothing when BatteryHub is set to run as administrator, by [stavrosgiannis](https://github.com/stavrosgiannis) (#1217).
+- **Japanese translation**, a crash at start and a hang while reading, by [syumari](https://github.com/syumari) (#1210).
+- **The widget no longer jitters** on the Windows 10 taskbar when a tray icon blinks (#1223).
+- **Phone Link** levels are read in any Windows language.
+
+### Good to know
+
+- 3.0 does more than 2.9 and uses more: about 1.5 MB of memory without add-ons and about 4 MB with all three on. The measurements are in the README.
 
 ## New in v2.9
 
