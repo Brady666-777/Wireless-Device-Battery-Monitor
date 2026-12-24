@@ -78,6 +78,8 @@ static RULES: &[&dyn KindRule] = &[
         models: &["air60", "air75", "air96", "halo65", "halo75", "halo96", "field75", "gem80", "kick75"],
         kind: DeviceKind::Keyboard,
     },
+    // The Retro 18 numpad (#1321).
+    &Models { brand: Brand::Required("8bitdo"), models: &["retro 18"], kind: DeviceKind::Keyboard },
     // VXE X87 (#980).
     &Models { brand: Brand::None, models: &["x87"], kind: DeviceKind::Keyboard },
     // Qwertykeys NEO65 / NEO80, named "NEO65 BT2" etc.
@@ -110,6 +112,7 @@ mod tests {
             "NuPhy Field75",
             "NuPhy Gem80",
             "NuPhy Kick75",
+            "8BitDo Retro 18 Numpad",
         ] {
             assert_eq!(correct_known_kind(name, DeviceKind::Mouse), DeviceKind::Keyboard);
             assert_eq!(correct_known_kind(name, DeviceKind::Other), DeviceKind::Keyboard);
