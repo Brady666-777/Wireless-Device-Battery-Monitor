@@ -1,6 +1,6 @@
 //! Evision keyboards on the shared 2.4 GHz receiver (320F:5088) or USB cable (320F:5055): the VGN /
 //! VXE keyboards VGN HUB drives this way (S99, V98 PRO, V98pro V2, N75 PRO, VXE75, VXE V87), the ATK
-//! V75X and keyboards sold on the same receiver as "Wireless Gaming Keyboard" (Feker Alice80).
+//! V75X, the AJAZZ AK966 and keyboards sold on the same receiver as "Wireless Gaming Keyboard" (Feker Alice80).
 //!
 //! Protocol as documented by the original C++ BatteryHub (GPL-3.0, src/drivers/atk_keyboard.cpp):
 //! taken from HaloBattery (MIT, github.com/HeyOkay/HaloBattery, providers/atk_keyboard.py, from ATK
@@ -33,7 +33,9 @@ const RECEIVER_EVERY: Duration = Duration::from_secs(10 * 60);
 const SILENT_EVERY: Duration = Duration::from_secs(2 * 60);
 
 /// Product strings (receiver and cable) and whether VGN HUB's variant of the request is used.
-const MODELS: [(&str, bool); 19] = [
+const MODELS: [(&str, bool); 20] = [
+    // Read by two owners over the receiver and, charging, over the cable (#451).
+    ("AJAZZ AK966", false),
     ("ATK V75X 2.4G Dongle", false),
     ("ATK V75X", false),
     // The same keyboard under the VXE name, as its owner's receiver calls itself.
@@ -181,18 +183,31 @@ const CELERIS: (u16, u16) = (0x3738, 0x00BB);
 /// src/drivers/ajazz_ak992.cpp and redragon_evision.cpp). Not confirmed here.
 /// The ATK Z87 dongle takes the VGN form (1A 06): measured by BrimDeck and verified on hardware by
 /// github.com/wachi35676/open-battery.
-const OTHERS: [(u16, u16, &str, DeviceKind, u8); 4] = [
+/// The Z87's cable 1013, the V87 PRO 1186 (both VGN form) and the Thock V2 75%: the same collection and
+/// read in myfinder-device-battery (AGPL, facts only). Not confirmed here.
+const OTHERS: [(u16, u16, &str, DeviceKind, u8); 7] = [
+    (0x373B, 0x1013, "ATK Z87", DeviceKind::Keyboard, 0x06),
+    (0x373B, 0x1186, "ATK V87 PRO", DeviceKind::Keyboard, 0x06),
+    (0x3738, 0x00C5, "ENDORFY Thock V2 75% Wireless", DeviceKind::Keyboard, 0x00),
     (0x373B, 0x305F, "ATK V100", DeviceKind::Keyboard, 0x06),
     (0x320F, 0x50C3, "AJAZZ AK992", DeviceKind::Keyboard, 0x00),
     (0x320F, 0x226F, "Redragon wireless mouse", DeviceKind::Mouse, 0x02),
     (0x373B, 0x1012, "ATK Z87", DeviceKind::Keyboard, 0x06),
 ];
 
+const Z87_CABLE: (u16, u16) = (0x373B, 0x1013);
+
 fn poll_others(ctx: &mut PollContext) {
     poll_g3m(ctx);
     static SEQ: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(1);
     for (vid, pid, name, kind, variant) in OTHERS {
         if ctx.is_claimed(vid, pid) {
+            continue;
+        }
+        let cable = (vid, pid) == Z87_CABLE;
+        let key = if cable { "evision:373b:1012".into() } else { format!("evision:{vid:04x}:{pid:04x}") };
+        if ctx.out.iter().any(|o| o.key == key) {
+            ctx.claim(vid, pid); // already read over the cable
             continue;
         }
         let colls = ctx.find(vid, pid, |c| c.page() == 0xFF1C && c.usage() == 0x0092 && c.out_len() >= 10 && c.in_len() >= 10);
@@ -204,10 +219,10 @@ fn poll_others(ctx: &mut PollContext) {
         });
         let Some((percent, charging)) = found else { continue };
         let s = DeviceStatus {
-            key: format!("evision:{vid:04x}:{pid:04x}"),
+            key,
             name: name.into(),
             kind,
-            via: "2.4 GHz receiver".into(),
+            via: if cable { "USB cable" } else { "2.4 GHz receiver" }.into(),
             hw: Some((vid, pid)),
             grace_sec: 1800,
             percent,
@@ -273,7 +288,46 @@ fn slow_read(c: &HidColl) -> Option<(i32, bool)> {
     None
 }
 
+/// IQUNIX F97 and the other keyboards on the "IQUNIX Receiver" 2.4 GHz receiver (320F:5048, #1318):
+/// the same Evision report 04 / command 1A request, but this firmware never echoes the sequence
+/// (bytes 1-2 are always 00 00) and never reports a charging state (byte 9 stays 1; ATK HUB's own
+/// parser treats only 2 as charging). Byte 8 is the percent, byte 7 the reply status (0x01).
+const IQUNIX: (u16, u16) = (0x320F, 0x5048);
+
+fn parse_iqunix(r: &[u8]) -> Option<Option<i32>> {
+    if r.len() < 10 || r[0] != REPORT || r[1] != 0 || r[2] != 0 || r[3] != CMD_BATTERY || r[4] != 0 || r[5] != 0 || r[6] != 0 || r[7] != 0x01 {
+        return None;
+    }
+    Some((r[8] <= 100).then_some(r[8] as i32))
+}
+
+fn poll_iqunix(ctx: &mut PollContext) {
+    let (vid, pid) = IQUNIX;
+    if ctx.is_claimed(vid, pid) {
+        return;
+    }
+    let colls = ctx.find(vid, pid, |c| c.page() == 0xFF1C && c.usage() == 0x0092 && c.out_len() == 64 && c.in_len() == 64);
+    let found = colls.iter().find_map(|c| {
+        let ask = request(0, false);
+        HidDev::open(c)?.ask(&ask, 1000, parse_iqunix).flatten()
+    });
+    let Some(percent) = found else { return };
+    let s = DeviceStatus {
+        key: "iqunix:320f:5048".into(),
+        name: "IQUNIX F97".into(),
+        kind: DeviceKind::Keyboard,
+        via: "2.4 GHz receiver".into(),
+        hw: Some((vid, pid)),
+        grace_sec: 1800,
+        percent,
+        charging: false,
+        ..Default::default()
+    };
+    ctx.add(s, vid, pid);
+}
+
 pub fn poll(ctx: &mut PollContext) {
+    poll_iqunix(ctx);
     poll_celeris(ctx);
     poll_others(ctx);
     for pid in [CABLE, RECEIVER] {
@@ -351,6 +405,28 @@ pub fn poll(ctx: &mut PollContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn iqunix_reply() {
+        // 58 % on battery, the reply to 04 00 00 1A (320F:5048, #1318): the sequence is not echoed.
+        let mut r = [0u8; 64];
+        r[..10].copy_from_slice(&[0x04, 0x00, 0x00, 0x1A, 0x00, 0, 0, 0x01, 0x3A, 0x01]);
+        assert_eq!(parse_iqunix(&r), Some(Some(58)));
+        r[8] = 101;
+        assert_eq!(parse_iqunix(&r), Some(None));
+        let mut wrong = r;
+        wrong[8] = 58;
+        wrong[3] = 0x1B;
+        assert_eq!(parse_iqunix(&wrong), None);
+        let mut echoed = r;
+        echoed[8] = 58;
+        echoed[1] = 1;
+        assert_eq!(parse_iqunix(&echoed), None);
+        let mut no_status = r;
+        no_status[8] = 58;
+        no_status[7] = 0;
+        assert_eq!(parse_iqunix(&no_status), None);
+    }
 
     #[test]
     fn g3m_pro_frames() {
