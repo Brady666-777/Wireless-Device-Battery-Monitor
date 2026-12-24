@@ -4,7 +4,22 @@ Measured on 2026-11-21 on Windows 11 (build 26300), x64, with the same devices c
 
 Each program was sampled every 2 s with [`measure.ps1`](measure.ps1), which reports the numbers Task Manager shows. "Steady" means after start-up (t ≥ 30 s).
 
-## Latest: side by side, v2.2 vs. C++ 1.1.1
+## Latest: side by side, v3.0 vs. C++ 1.1.5
+
+Measured on 2026-12-23, both programs at once, sampled every 2 s for 120 s after 35 s to start. The Rust program was a test build of 3.0 (build 128) with the release's optimization and debug assertions on, because only such a build can run on a copy of the settings; the C++ version was the installed 1.1.5 with its own settings, showing the devices only. A second installed copy of BatteryHub kept running on the same PC during both runs, and the PC was in light use. Whether a song played during the run with the add-ons was not recorded; an animated music widget costs more. Raw samples: [`side-by-side-rust-v3.0.csv`](side-by-side-rust-v3.0.csv), [`side-by-side-rust-v3.0-addons.csv`](side-by-side-rust-v3.0-addons.csv), [`side-by-side-cpp-1.1.5.csv`](side-by-side-cpp-1.1.5.csv), [`side-by-side-cpp-1.1.5-run2.csv`](side-by-side-cpp-1.1.5-run2.csv).
+
+| | **Rust v3.0**, add-ons off | C++ 1.1.5, same run | **Rust v3.0**, add-ons on | C++ 1.1.5, same run |
+|---|---:|---:|---:|---:|
+| RAM in Task Manager, median | **1.54 MB** | 2.79 MB | 3.95 MB | **2.85 MB** |
+| RAM in Task Manager, average | **1.43 MB** | 2.74 MB | 3.61 MB | **2.84 MB** |
+| RAM in Task Manager, max | **2.69 MB** | 3.56 MB | 5.39 MB | **3.16 MB** |
+| Working set incl. shared system DLLs, average | **5.32 MB** | 10.55 MB | **10.35 MB** | 10.56 MB |
+| Private bytes (commit), average | **5.40 MB** | 6.44 MB | 10.13 MB | **6.54 MB** |
+| CPU time per minute | **1.27 s** | 1.88 s | **1.81 s** | 1.92 s |
+| Threads (max) | **17** | 18 | 25 | **17** |
+| Handles (max) | 426 | **390** | 675 | **405** |
+
+## Side by side, v2.2 vs. C++ 1.1.1
 
 Measured on 2026-11-30, set up as for v2.1 below. Raw samples: [`side-by-side-rust-v2.2.csv`](side-by-side-rust-v2.2.csv), [`side-by-side-cpp-1.1.1-v2.2.csv`](side-by-side-cpp-1.1.1-v2.2.csv). The C++ app's CPU time varies from run to run (1.19–1.56 s a minute over two days).
 
