@@ -50,6 +50,8 @@ fn model(pid: u16) -> Option<&'static str> {
         0x0D97 | 0x0F98 => Some("HyperX Pulsefire Haste 2 Wireless"),
         // The same query, verified on it for the original C++ BatteryHub.
         0x0DA0 => Some("HyperX Pulsefire Haste 2 Mini"),
+        // The same collection and query in the original C++ BatteryHub; not confirmed.
+        0x0CBD => Some("HyperX Pulsefire Haste 2 Pro"),
         // shortcut: the earlier C++ BatteryHub ignored the first 6 s after power-on, when this
         // mouse reports 40 %; add that wait if someone sees it.
         0x0AB5 => Some("HyperX Pulsefire Haste 2 Core Wireless"),
