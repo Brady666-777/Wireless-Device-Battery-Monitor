@@ -23,15 +23,13 @@ use windows::core::{HSTRING, PCWSTR};
 
 /// GitHub repository the updates come from (owner/name).
 pub const REPO: &str = "ferloom/Wireless-Device-Battery-Monitor";
-/// Prefix of the setup file in a release ("BatteryHub-Taskbar-Setup-v1.1.exe").
-const SETUP_PREFIX: &str = "BatteryHub-Taskbar-Setup-";
-/// End of this build's setup: the ARM64 program updates itself with the ARM64 setup
-/// ("...-v1.1-arm64.exe"), the x64 one with the plain one, and neither takes the other's.
-const SETUP_SUFFIX: &str = if cfg!(target_arch = "aarch64") { "-arm64.exe" } else { ".exe" };
+/// Prefix of this processor's setup in a release ("BatteryHub-Taskbar-Setup-v1.1.exe"). The ARM64 one
+/// must not start like the x64 one: BatteryHub up to 2.9 takes the first file that does.
+const SETUP_PREFIX: &str = if cfg!(target_arch = "aarch64") { "BatteryHub-ARM64-Setup-" } else { "BatteryHub-Taskbar-Setup-" };
 
 /// The version in the name of a setup for this processor ("BatteryHub-Taskbar-Setup-v2.9.exe").
 fn setup_version(name: &str) -> Option<&str> {
-    let version = name.strip_prefix(SETUP_PREFIX)?.strip_prefix('v')?.strip_suffix(SETUP_SUFFIX)?;
+    let version = name.strip_prefix(SETUP_PREFIX)?.strip_prefix('v')?.strip_suffix(".exe")?;
     let parts = version.split('.');
     (parts.clone().count() <= 4 && parts.clone().all(|part| part.bytes().all(|b| b.is_ascii_digit()) && part.parse::<u32>().is_ok()))
         .then_some(version)
@@ -361,7 +359,7 @@ pub fn release_key() -> Option<[u8; 64]> {
 }
 
 /// SHA256SUMS.txt.sig: the 64-byte signature (r || s), raw or as hex text.
-fn decode_sig(b: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn decode_sig(b: &[u8]) -> Option<Vec<u8>> {
     if b.len() == 64 {
         return Some(b.to_vec());
     }
@@ -693,17 +691,17 @@ mod tests {
     #[test]
     fn each_processor_takes_only_its_own_setup() {
         let hash = "a".repeat(64);
-        let sums = format!("{hash}  BatteryHub-Taskbar-Setup-v2.9.exe\n{hash}  BatteryHub-Taskbar-Setup-v2.9-arm64.exe\n");
+        let sums = format!("{hash}  BatteryHub-Taskbar-Setup-v2.9.exe\n{hash}  BatteryHub-ARM64-Setup-v2.9.exe\n");
         let url = format!("https://github.com/{REPO}/releases/download/v2.9/SHA256SUMS.txt");
         let r = release_from_sums(&sums, &url).unwrap();
-        let own = if cfg!(target_arch = "aarch64") { "BatteryHub-Taskbar-Setup-v2.9-arm64.exe" } else { "BatteryHub-Taskbar-Setup-v2.9.exe" };
+        let own = if cfg!(target_arch = "aarch64") { "BatteryHub-ARM64-Setup-v2.9.exe" } else { "BatteryHub-Taskbar-Setup-v2.9.exe" };
         assert_eq!((r.setup_name.as_str(), r.version.as_str()), (own, "2.9"));
         let json = |names: &[&str]| {
             let urls: Vec<String> = names.iter().map(|n| format!(r#""browser_download_url":"https://github.com/{REPO}/releases/download/v2.9/{n}""#)).collect();
             format!(r#"{{"tag_name":"v2.9",{}}}"#, urls.join(","))
         };
-        assert_eq!(parse_release(&json(&["BatteryHub-Taskbar-Setup-v2.9-arm64.exe", "BatteryHub-Taskbar-Setup-v2.9.exe"])).unwrap().setup_name, own);
-        let other = if cfg!(target_arch = "aarch64") { "BatteryHub-Taskbar-Setup-v2.9.exe" } else { "BatteryHub-Taskbar-Setup-v2.9-arm64.exe" };
+        assert_eq!(parse_release(&json(&["BatteryHub-ARM64-Setup-v2.9.exe", "BatteryHub-Taskbar-Setup-v2.9.exe"])).unwrap().setup_name, own);
+        let other = if cfg!(target_arch = "aarch64") { "BatteryHub-Taskbar-Setup-v2.9.exe" } else { "BatteryHub-ARM64-Setup-v2.9.exe" };
         assert!(parse_release(&json(&[other])).is_none());
     }
 
@@ -712,12 +710,12 @@ mod tests {
         let hash = |c: char| c.to_string().repeat(64);
         let names = [
             "BatteryHub-Taskbar-Setup-v2.9.exe",
-            "BatteryHub-Taskbar-Setup-v2.9-arm64.exe",
+            "BatteryHub-ARM64-Setup-v2.9.exe",
             "BatteryHub-Taskbar-Setup-v2.9-x64.exe",
             "BatteryHub-Taskbar-Setup-v2.9-macos.dmg",
             "BatteryHub-Taskbar-Setup-v2.9-linux.tar.gz",
             "BatteryHub-Taskbar-Setup-v2.9-macos.exe",
-            "BatteryHub-Taskbar-Setup-v2.9-arm64.exe.sig",
+            "BatteryHub-ARM64-Setup-v2.9.exe.sig",
             "Other-v2.9.exe",
         ];
         let sums = names.iter().zip("abcdefgh".chars()).map(|(n, c)| format!("{}  {n}\n", hash(c))).collect::<String>();

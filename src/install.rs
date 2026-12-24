@@ -18,6 +18,18 @@ use windows::core::{HSTRING, Interface, PCWSTR, PWSTR};
 pub const PRODUCT: &str = "BatteryHub";
 /// App version from the VERSION file (set by build.rs; may have four parts, e.g. 1.0.1.1).
 pub const VERSION: &str = env!("BH_VERSION");
+/// The build's number: given to the build, or the number of its run on GitHub.
+pub const BUILD: Option<&str> = match option_env!("BH_BUILD") {
+    None => option_env!("GITHUB_RUN_NUMBER"),
+    given => given,
+};
+
+/// "3.0.0, build 128, x64".
+pub fn build_text() -> String {
+    let arch = if cfg!(target_arch = "aarch64") { "ARM64" } else { "x64" };
+    let build = BUILD.map(|n| format!(", {}", crate::i18n::trf("build {number}", &[("number", n)]))).unwrap_or_default();
+    format!("{VERSION}{build}, {arch}")
+}
 pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 pub const RUN_ONCE_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\RunOnce";
 pub const STARTUP_APPROVED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
