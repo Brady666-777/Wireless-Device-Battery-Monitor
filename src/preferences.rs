@@ -27,6 +27,7 @@ const CONTRIBUTORS: u32 = NAV + 15;
 const AVATAR: u32 = NAV + 16;
 const S1XRR: u32 = NAV + 20;
 const NER0NCH: u32 = NAV + 21;
+const SITE: u32 = NAV + 22;
 const PAGES: u32 = 9;
 /// Values of the `filter` of `open` that ask for a page instead of a device.
 pub const OPEN_REQUEST: u32 = u32::MAX - 1;
@@ -510,11 +511,12 @@ impl Dash {
         } else if id == CONTRIBUTORS {
             let url = format!("https://github.com/{}/graphs/contributors", crate::update::REPO);
             crate::addons::open("explorer.exe", std::path::Path::new(&url));
-        } else if matches!(id, GITHUB | S1XRR | NER0NCH | SUPPORT | DISCORD) {
+        } else if matches!(id, GITHUB | S1XRR | NER0NCH | SITE | SUPPORT | DISCORD) {
             let url = match id {
                 GITHUB => w!("https://github.com/ferloom"),
                 S1XRR => w!("https://github.com/s1xrr"),
                 NER0NCH => w!("https://github.com/ner0nch"),
+                SITE => w!("https://ferloom.lol/batteryhub/"),
                 SUPPORT => w!("https://ferloom.lol/donate"),
                 _ => w!("https://discord.gg/aVp2E7a9tb"),
             };
@@ -1041,29 +1043,49 @@ impl Dash {
         let letter = self.fonts.get(px(20.0), 600, Face::Text);
         let name_f = self.fonts.get(px(16.0), 600, Face::Text);
         let role_f = self.fonts.get(px(13.0), 400, Face::Text);
+        // The website, first and in the accent's colour.
+        let hover = self.hover == Some(SITE);
+        b.card(x as f32, y as f32, width as f32, 72.0 * s, 14.0 * s, gui::mix(t.card, t.hot, if hover { 0.26 } else { 0.16 }), t.hot);
+        b.rrect(x as f32 + 16.0 * s, y as f32 + 14.0 * s, 44.0 * s, 44.0 * s, 12.0 * s, t.hot, 1.0);
+        draw_outline(b, &CHARGING_BATTERY_ICON, x as f32 + 26.0 * s, y as f32 + 24.0 * s, 24.0 * s, 2.0, t.on_accent);
+        b.text(&tr("Go to the BatteryHub website"), name_f, t.text, rect(x + px(76.0), y + px(13.0), width - px(126.0), px(24.0)), DT_LEFT | line);
+        b.text("ferloom.lol/batteryhub", role_f, t.hot, rect(x + px(76.0), y + px(37.0), width - px(126.0), px(20.0)), DT_LEFT | line);
+        b.text("\u{2197}", letter, t.hot, rect(x + width - px(50.0), y, px(34.0), px(72.0)), DT_CENTER | line);
+        self.hits.add(rect(x, y, width, px(72.0)), SITE);
+        y += px(82.0);
         let people = [
             ("F", "ferloom", tr("Main creator and developer"), Some(GITHUB)),
             ("S", "s1xrr", tr("UI creator, helps develop device support"), Some(S1XRR)),
             ("N", "ner0nch", tr("UI creator, helps develop device support"), Some(NER0NCH)),
             ("C", "Claude", tr("AI developer (Anthropic)"), None),
         ];
+        // Two beside each other where they fit, all as tall as the longest role needs.
+        let cols = if width > px(440.0) { 2 } else { 1 };
+        let gap = px(10.0);
+        let cw = (width - (cols - 1) * gap) / cols;
+        let role_w = cw - px(96.0);
+        let role_h = people.iter().map(|p| b.wrapped_height(&p.2, role_f, role_w)).max().unwrap_or(0);
+        let ch = (role_h + px(48.0)).max(px(72.0));
         for (n, (initial, name, role, link)) in people.into_iter().enumerate() {
-            let r = rect(x, y, width, px(64.0));
+            let (cx, cy) = (x + n as i32 % cols * (cw + gap), y + n as i32 / cols * (ch + gap));
+            let r = rect(cx, cy, cw, ch);
             let hover = link.is_some() && self.hover == link;
-            b.card(x as f32, y as f32, width as f32, 64.0 * s, 13.0 * s, if hover { t.card_hover } else { t.card }, t.stroke);
+            b.card(cx as f32, cy as f32, cw as f32, ch as f32, 13.0 * s, if hover { t.card_hover } else { t.card }, t.stroke);
             let lit = n < self.prefs.avatars;
-            b.circle(x as f32 + 42.0 * s, y as f32 + 32.0 * s, 23.0 * s, gui::mix(t.card, t.hot, if lit { 0.55 } else { 0.18 }), 1.0);
-            b.text(initial, letter, if lit { t.text } else { t.hot }, rect(x + px(19.0), y, px(46.0), px(64.0)), DT_CENTER | line);
-            let room = width - px(82.0) - px(120.0);
-            b.text(name, name_f, t.text, rect(x + px(82.0), y + px(9.0), room, px(24.0)), DT_LEFT | line);
-            b.text(&role, role_f, t.dim, rect(x + px(82.0), y + px(33.0), width - px(98.0), px(20.0)), DT_LEFT | line);
+            let (own, middle) = (hue(n), cy as f32 + ch as f32 / 2.0);
+            b.circle(cx as f32 + 42.0 * s, middle, 25.0 * s, own, 1.0);
+            b.circle(cx as f32 + 42.0 * s, middle, 23.0 * s, gui::mix(t.card, own, if lit { 0.6 } else { 0.2 }), 1.0);
+            b.text(initial, letter, if lit { t.text } else { own }, rect(cx + px(19.0), cy, px(46.0), ch), DT_CENTER | line);
+            let top = cy + (ch - px(26.0) - role_h) / 2;
+            b.text(name, name_f, t.text, rect(cx + px(80.0), top, role_w - px(24.0), px(24.0)), DT_LEFT | line);
+            b.text(&role, role_f, t.dim, rect(cx + px(80.0), top + px(26.0), role_w, role_h), DT_LEFT | DT_WORDBREAK);
             if let Some(id) = link {
-                b.text("GitHub  \u{2197}", role_f, if hover { t.hot } else { t.dim }, rect(r.right - px(116.0), y + px(9.0), px(96.0), px(24.0)), DT_RIGHT | line);
+                b.text("\u{2197}", name_f, if hover { t.hot } else { t.dim }, rect(r.right - px(38.0), top, px(24.0), px(24.0)), DT_CENTER | line);
                 self.hits.add(r, id);
             }
-            self.hits.add(rect(x + px(16.0), y + px(6.0), px(52.0), px(52.0)), AVATAR + n as u32);
-            y += px(72.0);
+            self.hits.add(rect(cx + px(16.0), cy + (ch - px(52.0)) / 2, px(52.0), px(52.0)), AVATAR + n as u32);
         }
+        y += (4 / cols) * (ch + gap);
         {
             let names = contributors(self.hwnd);
             let count = if names.is_empty() { CONTRIBUTORS_AT_BUILD } else { names.len() };
