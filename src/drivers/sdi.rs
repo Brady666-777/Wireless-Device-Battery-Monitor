@@ -77,6 +77,8 @@ impl DevSet {
         unsafe { SetupDiGetClassDevsW(None, p, None, DIGCF_ALLCLASSES | DIGCF_PRESENT).ok().map(DevSet) }
     }
 
+    // For the Components add-on, which compiles this file too.
+    #[allow(dead_code)]
     pub(crate) fn present_class(class: &GUID) -> Option<Self> {
         unsafe { SetupDiGetClassDevsW(Some(class), PCWSTR::null(), None, DIGCF_PRESENT).ok().map(DevSet) }
     }
