@@ -20,23 +20,32 @@ use crate::hid::{HidColl, HidDev};
 const VID: u16 = 0x35BB;
 const LEN: usize = 64;
 const REPLY_MS: u64 = 800;
-const KEY: &str = "hecate:g5max";
+const G5_MAX: (&str, &str) = ("hecate:g5max", "HECATE G5 Max");
 
-/// (pid, report id, reply type, via), the cable first: both connections are one headset.
-const LINKS: [(u16, u8, u8, &str); 2] = [(0xA211, 0xE0, 0x07, "USB cable"), (0xA00B, 0xD0, 0x0A, "2.4 GHz receiver")];
+/// (pid, report id, via, (key, name)), the cable first: both connections are one headset. The G5 Max's
+/// charging dock and the G3 Max (#1333) have the same collection and are listed only once they answer
+/// (myfinder-device-battery, AGPL, facts only; not confirmed here).
+const LINKS: [(u16, u8, &str, (&str, &str)); 4] = [
+    (0xA211, 0xE0, "USB cable", G5_MAX),
+    (0xA00B, 0xD0, "2.4 GHz receiver", G5_MAX),
+    (0xA228, 0xD0, "2.4 GHz receiver", ("hecate:g5max-dock", "HECATE G5 Max")),
+    (0xA226, 0xD0, "2.4 GHz receiver", ("hecate:g3max", "HECATE G3 Max")),
+];
 
 /// (level, charging) from a reply (report id included).
-pub fn parse(r: &[u8], report: u8, kind: u8) -> Option<(i32, bool)> {
-    (r.len() >= 8 && r[..5] == [report, 0x35, 0xBB, kind, 0x00] && r[5] <= 1 && (1..=100).contains(&r[6])).then(|| (r[6] as i32, r[7] != 0))
+pub fn parse(r: &[u8], report: u8) -> Option<(i32, bool)> {
+    let kinds: &[u8] = if report == 0xE0 { &[0x07] } else { &[0x0A, 0x03, 0x04] };
+    (r.len() >= 8 && r[..3] == [report, 0x35, 0xBB] && kinds.contains(&r[3]) && r[4] == 0 && r[5] <= 1 && (1..=100).contains(&r[6])).then(|| (r[6] as i32, r[7] != 0))
 }
 
-/// The receiver collection already woken since it was plugged in.
-static WOKEN: Mutex<Option<String>> = Mutex::new(None);
+/// The receiver collections already woken since they were plugged in, by product.
+static WOKEN: Mutex<Vec<(u16, String)>> = Mutex::new(Vec::new());
 
 /// True the first time for this plug-in of the receiver.
-fn first_time(woken: &mut Option<String>, path: &str) -> bool {
-    let first = woken.as_deref() != Some(path);
-    *woken = Some(path.to_string());
+fn first_time(woken: &mut Vec<(u16, String)>, pid: u16, path: &str) -> bool {
+    let first = !woken.iter().any(|(p, at)| *p == pid && at == path);
+    woken.retain(|(p, _)| *p != pid);
+    woken.push((pid, path.to_string()));
     first
 }
 
@@ -57,49 +66,50 @@ fn wake(colls: &[HidColl]) -> Option<(i32, bool)> {
             }
             crate::util::sleep_ms(30);
         }
-        colls.iter().find_map(|c| HidDev::open(c)?.ask(request, wait, |r| parse(r, 0xD0, 0x0A)))
+        colls.iter().find_map(|c| HidDev::open(c)?.ask(request, wait, |r| parse(r, 0xD0)))
     })
 }
 
 pub fn poll(ctx: &mut PollContext) {
     // A connection that is there but silent, listed only when no other one answers.
     let mut silent = None;
-    for (pid, report, kind, via) in LINKS {
+    for (pid, report, via, (key, name)) in LINKS {
         if ctx.is_claimed(VID, pid) {
             continue;
         }
-        if ctx.out.iter().any(|o| o.key == KEY) {
+        if ctx.out.iter().any(|o| o.key == key) {
             ctx.claim(VID, pid);
             continue;
         }
         let colls = ctx.find(VID, pid, |c| c.page() == 0xFF02 && c.usage() == 0x0002 && c.in_len() as usize == LEN && c.out_len() as usize == LEN);
         if colls.is_empty() {
             if report == 0xD0 {
-                *WOKEN.lock().unwrap_or_else(|e| e.into_inner()) = None; // unplugged
+                WOKEN.lock().unwrap_or_else(|e| e.into_inner()).retain(|(p, _)| *p != pid); // unplugged
             }
             continue;
         }
         let base = DeviceStatus {
-            key: KEY.into(),
-            name: "HECATE G5 Max".into(),
+            key: key.into(),
+            name: name.into(),
             kind: DeviceKind::Headset,
             via: via.into(),
             hw: Some((VID, pid)),
             grace_sec: 600,
             ..Default::default()
         };
-        let mut reply = colls.iter().find_map(|c| HidDev::open(c)?.ask(&[report, 0x35, 0xBB, 0x01], REPLY_MS, |r| parse(r, report, kind)));
-        if reply.is_none() && report == 0xD0 && first_time(&mut WOKEN.lock().unwrap_or_else(|e| e.into_inner()), &colls[0].path) {
+        let mut reply = colls.iter().find_map(|c| HidDev::open(c)?.ask(&[report, 0x35, 0xBB, 0x01], REPLY_MS, |r| parse(r, report)));
+        if reply.is_none() && report == 0xD0 && first_time(&mut WOKEN.lock().unwrap_or_else(|e| e.into_inner()), pid, &colls[0].path) {
             reply = wake(&colls);
         }
         match reply {
             Some((percent, charging)) => ctx.add(DeviceStatus { percent, charging, ..base }, VID, pid),
             // A cable that only sits in the headset must not hide the receiver's reading (#929).
-            None => silent = Some((DeviceStatus { connected: false, ..base }, pid)),
+            None if key == G5_MAX.0 => silent = Some((DeviceStatus { connected: false, ..base }, pid)),
+            None => {}
         }
     }
     if let Some((s, pid)) = silent
-        && !ctx.out.iter().any(|o| o.key == KEY)
+        && !ctx.out.iter().any(|o| o.key == G5_MAX.0)
     {
         ctx.add(s, VID, pid);
     }
@@ -111,21 +121,23 @@ mod tests {
 
     #[test]
     fn a_receiver_is_woken_once_per_plug_in() {
-        let mut woken = None;
-        assert!(first_time(&mut woken, "a"));
-        assert!(!first_time(&mut woken, "a"));
-        assert!(first_time(&mut woken, "b"));
-        woken = None; // unplugged
-        assert!(first_time(&mut woken, "b"));
+        let mut woken = Vec::new();
+        assert!(first_time(&mut woken, 1, "a"));
+        assert!(!first_time(&mut woken, 1, "a"));
+        assert!(first_time(&mut woken, 1, "b"));
+        assert!(first_time(&mut woken, 2, "c")); // another receiver
+        assert!(!first_time(&mut woken, 1, "b"));
+        woken.clear(); // unplugged
+        assert!(first_time(&mut woken, 1, "b"));
     }
 
     #[test]
     fn replies() {
-        assert_eq!(parse(&[0xD0, 0x35, 0xBB, 0x0A, 0, 1, 73, 0], 0xD0, 0x0A), Some((73, false)));
-        assert_eq!(parse(&[0xD0, 0x35, 0xBB, 0x0A, 0, 0, 73, 0], 0xD0, 0x0A), Some((73, false))); // #929
-        assert_eq!(parse(&[0xE0, 0x35, 0xBB, 0x07, 0, 1, 40, 1], 0xE0, 0x07), Some((40, true)));
-        assert_eq!(parse(&[0xD0, 0x35, 0xBB, 0x01, 0, 0, 0, 0], 0xD0, 0x0A), None); // the request read back
-        assert_eq!(parse(&[0xE0, 0x35, 0xBB, 0x07, 0, 1, 40, 1], 0xD0, 0x0A), None);
-        assert_eq!(parse(&[0xD0, 0x35, 0xBB, 0x0A, 0, 1, 101, 0], 0xD0, 0x0A), None);
+        assert_eq!(parse(&[0xD0, 0x35, 0xBB, 0x0A, 0, 1, 73, 0], 0xD0), Some((73, false)));
+        assert_eq!(parse(&[0xD0, 0x35, 0xBB, 0x0A, 0, 0, 73, 0], 0xD0), Some((73, false))); // #929
+        assert_eq!(parse(&[0xE0, 0x35, 0xBB, 0x07, 0, 1, 40, 1], 0xE0), Some((40, true)));
+        assert_eq!(parse(&[0xD0, 0x35, 0xBB, 0x01, 0, 0, 0, 0], 0xD0), None); // the request read back
+        assert_eq!(parse(&[0xE0, 0x35, 0xBB, 0x07, 0, 1, 40, 1], 0xD0), None);
+        assert_eq!(parse(&[0xD0, 0x35, 0xBB, 0x0A, 0, 1, 101, 0], 0xD0), None);
     }
 }

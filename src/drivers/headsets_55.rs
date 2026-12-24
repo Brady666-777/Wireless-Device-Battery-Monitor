@@ -10,12 +10,34 @@
 //! confirmed on hardware here.
 use crate::device::{DeviceKind, DeviceStatus, PollContext};
 use crate::hid::{self, HidDev};
+use crate::util::hex4;
 
 const VGN: (u16, u16) = (0x372E, 0x10BB);
 /// AULA also uses these ids for the A700: only a receiver naming itself the A7Pro is asked.
 const AULA: (u16, u16) = (0x38A6, 0x0001);
 const AULA_PRODUCT: &str = "AULA-A7Pro";
 const REQUEST: [u8; 3] = [0x55, 0x65, 0x01];
+
+/// (vid, pid, usage page, usage, name) of dongles with a 64-byte report 55 whose reply's fourth byte is
+/// 02 on battery, 03 charging, 04 full and 1A with the headset away. The FIFINE HT6 is verified by
+/// HeadsetControl (GPL-3.0, lib/devices); the others have the same collection and are listed only once
+/// they answer (myfinder-device-battery, AGPL, facts only). The DaiLing's reports are unnumbered (#1355).
+const STATED: [(u16, u16, u16, u16, &str); 5] = [
+    (0x3142, 0x00C3, 0xFF90, 0x0001, "FIFINE AmpliGame HT6"),
+    (0x0D8C, 0x033B, 0xFF90, 0x0001, "Lunacy Louder"),
+    (0x0D8C, 0x0334, 0xFF02, 0x0002, "iKF-V11 Max"),
+    (0x0D8C, 0x035A, 0xFF02, 0x0002, "picun G2 Pro"),
+    (0x3654, 0x4255, 0xFF02, 0x0002, "DaiLing G3 / G4"),
+];
+
+/// `(level, charging, full)`; None for the request read back and for a headset that is away.
+pub fn stated_parse(r: &[u8]) -> Option<(i32, bool, bool)> {
+    match *r {
+        [0x55, 0x65, _, 0x04, ..] => Some((100, true, true)),
+        [0x55, 0x65, level @ 1..=100, state @ (0x02 | 0x03), ..] => Some((i32::from(level), state == 0x03, false)),
+        _ => None,
+    }
+}
 
 /// The VGN reply, with or without its report id.
 pub fn vgn_parse(r: &[u8]) -> Option<i32> {
@@ -64,6 +86,21 @@ pub fn poll(ctx: &mut PollContext) {
             add(ctx, AULA, "aula:a7pro", "AULA A7Pro", percent, power && percent < 100, power && percent == 100);
         }
     }
+    for (vid, pid, page, usage, name) in STATED {
+        if ctx.is_claimed(vid, pid) {
+            continue;
+        }
+        let colls = ctx.find(vid, pid, |c| c.page() == page && c.usage() == usage && matches!(c.in_len(), 64 | 65) && matches!(c.out_len(), 64 | 65));
+        let found = colls.iter().find_map(|c| {
+            let d = HidDev::open(c)?;
+            let numbered = d.supports_io_report(REQUEST[0]);
+            let request = if numbered { [REQUEST[0], REQUEST[1], REQUEST[2], 0] } else { [0, REQUEST[0], REQUEST[1], REQUEST[2]] };
+            d.ask(&request, 1000, stated_parse).or_else(|| d.ask(&request, 1000, stated_parse))
+        });
+        if let Some((percent, charging, full)) = found {
+            add(ctx, (vid, pid), &format!("55:{}:{}", hex4(vid), hex4(pid)), name, percent, charging, full);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -79,5 +116,9 @@ mod tests {
         assert_eq!(aula_parse(&[0x55, 0x65, 80, 0x02]), Some((80, false)));
         assert_eq!(aula_parse(&[0x55, 0x65, 100, 0x00]), Some((100, true)));
         assert_eq!(aula_parse(&[0x55, 0x65, 80, 0x07]), None);
+        assert_eq!(stated_parse(&[0x55, 0x65, 80, 0x02]), Some((80, false, false)));
+        assert_eq!(stated_parse(&[0x55, 0x65, 80, 0x03]), Some((80, true, false)));
+        assert_eq!(stated_parse(&[0x55, 0x65, 0x01, 0x00]), None); // the request
+        assert_eq!(stated_parse(&[0x55, 0x65, 80, 0x1A]), None); // away
     }
 }
