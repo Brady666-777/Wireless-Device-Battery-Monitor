@@ -21,10 +21,13 @@ use crate::util::{Deadline, hex4, sleep_ms};
 
 const VID: u16 = 0x3329;
 /// The cables (4B1A, 4B1E; same collections, as the original C++ BatteryHub and HaloBattery read
-/// them) come first and share the dongle's entry.
-const MODELS: [(u16, &str); 6] = [
+/// them; 4B2A tried on a Maxwell 2 in #1359, which names the Xbox one 4B2E) come first and share the
+/// dongle's entry.
+const MODELS: [(u16, &str); 8] = [
     (0x4B1A, "Audeze Maxwell"),
     (0x4B1E, "Audeze Maxwell (Xbox)"),
+    (0x4B2A, "Audeze Maxwell 2"),
+    (0x4B2E, "Audeze Maxwell 2 (Xbox)"),
     (0x4B19, "Audeze Maxwell"),
     (0x4B18, "Audeze Maxwell (Xbox)"),
     (0x4B29, "Audeze Maxwell 2"),
@@ -73,7 +76,7 @@ pub fn take_battery(stream: &mut Vec<u8>) -> Option<Option<i32>> {
     }
 }
 
-fn read(c: &HidColl) -> Option<i32> {
+pub(crate) fn read(c: &HidColl) -> Option<i32> {
     let d = HidDev::open(c)?;
     for _ in 0..ATTEMPTS {
         if !d.write(&REQUEST) {
@@ -103,6 +106,8 @@ pub fn poll(ctx: &mut PollContext) {
         let (cable, group) = match pid {
             0x4B1A => (true, 0x4B19),
             0x4B1E => (true, 0x4B18),
+            0x4B2A => (true, 0x4B29),
+            0x4B2E => (true, 0x4B28),
             other => (false, other),
         };
         let key = format!("audeze:{}", hex4(group));
