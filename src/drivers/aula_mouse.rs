@@ -116,6 +116,14 @@ fn read(c: &HidColl, needs_start: bool) -> Option<Reading> {
     }
 }
 
+/// Another maker's device on the same transaction (requested.rs): its level, None while it is away.
+pub(crate) fn level(c: &HidColl) -> Option<(i32, bool)> {
+    match read(c, true)? {
+        Reading::Battery(level, charging) => Some((level, charging)),
+        Reading::Away => None,
+    }
+}
+
 pub fn poll(ctx: &mut PollContext) {
     for pid in [PID, PID_V9PRO] {
         if ctx.is_claimed(VID, pid) {
