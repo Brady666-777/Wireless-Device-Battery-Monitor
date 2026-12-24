@@ -1,11 +1,11 @@
 <p align="center"><img src="res/batteryhub.png" width="112" alt="BatteryHub icon"></p>
 
-<h1 align="center">BatteryHub v2.9</h1>
+<h1 align="center">BatteryHub v3.0</h1>
 
 <p align="center">
 <b>An ultra-lightweight Rust implementation of BatteryHub for Windows.</b><br>
 Battery levels of your wireless mouse, headset, keyboard and controller, right on the taskbar,<br>
-in <b>under 1 MB of RAM</b> and under half a second of CPU time a minute.
+in <b>about 1.5 MB of RAM</b> without add-ons.
 </p>
 
 <p align="center">
@@ -18,10 +18,33 @@ in <b>under 1 MB of RAM</b> and under half a second of CPU time a minute.
 <a href="https://ferloom.lol/donate"><img src="https://img.shields.io/badge/support-donate-191C1F" alt="Support BatteryHub"></a>
 </p>
 
+<h3 align="center">Authors</h3>
+
+<table align="center">
+<tr>
+<td align="center" width="190"><a href="https://github.com/ferloom"><img src="https://github.com/ferloom.png?size=96" width="64" height="64" alt="ferloom"><br><b>ferloom</b></a><br><sub>Main creator and developer</sub></td>
+<td align="center" width="190"><a href="https://github.com/s1xrr"><img src="https://github.com/s1xrr.png?size=96" width="64" height="64" alt="s1xrr"><br><b>s1xrr</b></a><br><sub>UI creator, helps develop device support</sub></td>
+<td align="center" width="190"><a href="https://github.com/ner0nch"><img src="https://github.com/ner0nch.png?size=96" width="64" height="64" alt="ner0nch"><br><b>ner0nch</b></a><br><sub>UI creator, helps develop device support</sub></td>
+<td align="center" width="190"><b>Claude</b><br><sub>AI developer (Anthropic)</sub></td>
+</tr>
+</table>
+
+<p align="center">...and <a href="#contributors">everyone who helped</a> with code, devices and tests.</p>
+
 <p align="center">
-<img src="res/screenshot-card.png" width="300" alt="Hover card: Logitech PRO 2 LIGHTSPEED, 71%, about 3 d 13 h left, level bar, Logitech receiver, chart of the last 12 hours and a 12-hour forecast"><br>
-<img src="res/screenshot-taskbar.png" width="402" alt="BatteryHub on the Windows 11 taskbar next to the notification area: headset 72%, mouse 71%">
+<img src="res/screenshot-dashboard.png" width="760" alt="The dashboard: four devices with their levels and charts, the chosen mouse at 30%, 30 h left, and its last 24 hours"><br><br>
+<img src="res/screenshot-taskbar.png" width="308" alt="BatteryHub on the Windows 11 taskbar: graphics card 11%, network speed, RAM 78%, headset 49%, mouse 48%"><br><br>
+<img src="res/screenshot-cards.png" width="760" alt="Hover cards of headphones with noise control, a keyboard's charge and earbuds with their case: level, time left, the last 12 hours and a forecast">
 </p>
+
+<details>
+<summary><b>More pictures: the Music add-on, settings</b></summary>
+<p align="center">
+<img src="res/screenshot-music.png" width="720" alt="The looks of the music widget off the taskbar, with the lyrics of the song"><br><br>
+<img src="res/screenshot-addons.png" width="720" alt="The Music add-on's settings"><br><br>
+<img src="res/screenshot-settings.png" width="720" alt="Settings: the version and build, updates, links and battery reading">
+</p>
+</details>
 
 <p align="center"><b>Questions, ideas or help: join the <a href="https://discord.gg/aVp2E7a9tb">BatteryHub Discord</a>.</b></p>
 
@@ -43,8 +66,6 @@ in <b>under 1 MB of RAM</b> and under half a second of CPU time a minute.
 >
 > This recode is still **not the original**, but it **is supported and will stay supported**: it keeps being developed and updated, with new devices added from [device requests](../../issues).
 
-<p align="center"><b>Made with ❤️ by <a href="https://github.com/ferloom">ferloom</a></b> (with the help of Claude AI)</p>
-
 ---
 
 ## Contents
@@ -53,14 +74,14 @@ in <b>under 1 MB of RAM</b> and under half a second of CPU time a minute.
 
 ## Download
 
-Get **`BatteryHub-Taskbar-Setup-v2.9.exe`** (or the ARM64 one, see below) from the [**latest release**](../../releases/latest), run it and click **Install**.
+Get **`BatteryHub-Taskbar-Setup-v3.0.exe`** (or the ARM64 one, see below) from the [**latest release**](../../releases/latest), run it and click **Install**.
 
 - No administrator rights needed (per-user install).
-- **Which file?** Normal PCs (Intel / AMD, x64): `BatteryHub-Taskbar-Setup-v2.9.exe`. Windows on ARM (Snapdragon and the like; *Settings → System → About → System type* says "ARM-based"): `BatteryHub-Taskbar-Setup-v2.9-arm64.exe`. Updates and *Install another version...* fetch the file of the same kind. The ARM64 build is made from the same source but has **not been tested on ARM hardware yet**; the CPU temperature (PawnIO, x86 registers) is not available on ARM, the other sensors and devices are.
+- **Which file?** Normal PCs (Intel / AMD, x64): `BatteryHub-Taskbar-Setup-v3.0.exe`. Windows on ARM (Snapdragon and the like; *Settings → System → About → System type* says "ARM-based"): `BatteryHub-ARM64-Setup-v3.0.exe`. Updates and *Install another version...* fetch the file of the same kind. The ARM64 build is made from the same source but has **not been tested on ARM hardware yet**; the CPU temperature there is the hottest thermal zone Windows reports (the whole chip's, not a core's), without a driver, and only where the PC has such zones.
 - Already installed? Use *Check for updates...* in the right-click menu, or run the new setup and click **Update**.
 - It does not interfere with the original C++ BatteryHub if you have that installed too.
-- Windows may show a SmartScreen warning because the file is not code-signed: *More info* → *Run anyway*.
-- **Smart App Control** (Windows 11) blocks unsigned programs it does not know yet and has no *Run anyway*. That is about the missing signature, not a virus found; BatteryHub cannot be installed there until the setup is signed or known to Microsoft. Signing is being prepared through the SignPath Foundation: see the [code signing policy](#code-signing-policy).
+- **Signing:** from 3.0 on, the program, the setup and the official add-ons are signed. The certificate is new, so Windows may still show a SmartScreen warning at first: *More info* → *Run anyway*. Version 2.9 and older, and test builds, are not signed.
+- **Smart App Control** (Windows 11) blocks unsigned programs it does not know yet and has no *Run anyway*. That is about the missing signature, not a virus found: 2.9 and older cannot be installed there. See the [code signing policy](#code-signing-policy).
 
 ## Support the project
 
@@ -95,36 +116,45 @@ Your warning levels, device names, options and battery history are kept either w
 
 ## Features
 
-- **On the taskbar, next to the clock:** one icon and percentage per device (`🎧 27%  🖱 96%`), in the original's look (Segoe Fluent Icons, Segoe UI Variable, ClearType), following light / dark mode and DPI; optionally a small grey **connection icon** right after the percentage (Wi-Fi with a bolt for LIGHTSPEED, Wi-Fi for Wi-Fi / 2.4 GHz, the Bluetooth logo for BT, plus USB / HID icons); it fades in and out when toggled. You can also use **your own ICO / PNG icon** per device.
+- **On the taskbar, next to the clock:** one icon and percentage per device (`🎧 27%  🖱 96%`), in the original's look (Segoe Fluent Icons, Segoe UI Variable, ClearType), following light / dark mode and DPI; optionally a small **connection icon** on the corner of the ring, or right after the percentage in the other styles (Wi-Fi with a bolt for LIGHTSPEED, Wi-Fi for Wi-Fi / 2.4 GHz, the Bluetooth logo for BT, plus USB / HID icons); it fades in when switched on. You can also use **your own ICO / PNG icon** per device.
 - **Hover a device** for a card with its name, level, **estimated time left** (or time to full while charging), connection and a chart of the **last 12 hours with now in the middle and a forecast of the next 12** (dashed; charging in blue), fading in and cross-fading between devices like the taskbar's window previews; the widget lights up like the taskbar's own buttons. *Card on click* (#439) is a separate option: it pins the card with a left click whatever the hover setting is, and the hover highlight goes off while the card is pinned or the mouse leaves.
 - **Two connections of one device** (e.g. Bluetooth and 2.4 GHz of the same keyboard) can be joined from the device menu: one reading wins, and both connections share one history and statistics (#644). They can be separated again at any time, which brings back their settings and their history from before the join; joining two different kinds of device asks with a warning first. When two live connections show the same name, the app offers that join once per pair; the offer can be turned off in any device's right-click menu.
-- **Move the mouse onto the card** and it stays open: along the chart it shows the time to the minute with the level then and its change over the hour before (the mouse wheel steps one minute), measured in the past and forecast ahead. The estimate is made from what has been measured so far, from a 2% drop over half an hour on, and gets more exact over time; once there is an hour of data with a 5% drop, the average of all measured stretches on battery is used, in which a stretch counts half as much for every week it lies back, so the figure follows how the device is used now.
+- **Move the mouse onto the card** and it stays open: along the chart it shows the time to the minute with the level then and its change over the hour before (the mouse wheel steps one minute), measured in the past and forecast ahead. The estimate is made from what has been measured so far, from a 2% drop over half an hour on, and gets more exact over time; once there is an hour of data with a 5% drop, the average of all measured stretches on battery is used, in which a stretch counts half as much for every week it lies back, so the figure follows how the device is used now. Readings that disagree have rules too: a sudden jump of the level (over 10% at once on a device that moves in small steps) is not counted as use, with three stretches or more one that drains over three times faster or slower than usual is left out, and when the rest still differs a lot the dashboard gives the time left with its range.
 - **Earbuds** (AirPods, SteelSeries GameBuds): their own icon, with the bud that does not report (in its case, or off) greyed out; the taskbar shows both levels, or, from the device menu (*Earbuds battery layout*), left and right apart, with bars, in two lines (ring style: two rings) or only the lower percentage; the card shows each bud's level next to the name (`L 80%  R 75%`) and a chart per bud (left over right), and so does the dashboard. AirPods are re-read every 10 s, so a bud taken out of the case shows within seconds.
-- **Evening charging reminder** (off by default: right-click → *Notifications* → *Evening charging reminder*): from the hour you choose (16:00–23:00) until 4 in the morning it tells you once which device is at or below your level (20–70%) and not charging. *Not while playing* and *Not while watching a video* (both **on**) hold it back until the game or the video is over, and it waits until you are at the computer; a voice call does not hold it back.
-- **Each device as its own widget** (right-click → *Widget position*): the mouse, the headset and every other device get a widget of their own, to drag anywhere on its own. On by default; untick it to have them in one widget. A widget you put somewhere by hand makes way for the taskbar's icons and comes back when they leave.
-- **Move several at once** (right-click → *Widget position* → *Move several at once*): tick the widgets (devices, CPU, RAM, GPU, network), then pick where they go (right, next to the icons, left, before the icons) or *Where I click*, which makes them follow the mouse side by side until you click. *Reset widget positions* in the same menu puts every widget back next to the clock.
-- **Device dashboard** (right-click a device → *Dashboard...*): a bar of all devices at the top to switch between them, level and state, a 24 h / 3-day / 7-day chart with charging marked, the charge and discharge sessions, and statistics (typical battery life, time left, charge and discharge rates per hour). Where there is too little data it says so instead of guessing.
-- **7-day battery history:** one point per change (at least every 10 minutes), kept 7 days, in `%LOCALAPPDATA%\BatteryHub\Taskbar\History.bin`. Times when BatteryHub was not running stay empty: nothing is filled in. Times are stored in UTC and shown in the time zone Windows is set to, so moving to another country or a daylight-saving switch does not shift the history.
+- **Evening charging reminder** (off by default: *Settings* → *System* → *Evening charging reminder*): from the hour you choose (16:00–23:00) until 4 in the morning it tells you once which device is at or below your level (20–70%) and not charging. *Not while playing* and *Not while watching a video* (both **on**) hold it back until the game or the video is over, and it waits until you are at the computer; a voice call does not hold it back.
+- **Each device as its own widget**: the mouse, the headset and every other device get a widget of their own, to drag anywhere on its own. A widget you put somewhere by hand makes way for the taskbar's icons and comes back when they leave.
+- **Move several at once** (*Settings* → *Taskbar* → *Move several at once*): tick the widgets, then pick where they go (right, next to the icons, left, before the icons) or *Where I click*, which makes them follow the mouse side by side until you click. *Reset widget positions* in the same menu puts every widget back next to the clock.
+- **Device dashboard** (right-click a device → *Dashboard...*): a bar of all devices at the top to switch between them, level and state, a 24 h / 3-day / 7-day / 30-day chart with charging marked, the charge and discharge sessions, and statistics (typical battery life, time left, charge and discharge rates per hour). Where there is too little data it says so instead of guessing.
+- **30-day battery history:** one point per change (at least every 10 minutes), kept 30 days, in `%LOCALAPPDATA%\BatteryHub\Taskbar\History.bin`. Times when BatteryHub was not running stay empty: nothing is filled in. Times are stored in UTC and shown in the time zone Windows is set to, so moving to another country or a daylight-saving switch does not shift the history.
 - **Rename a device** (shown everywhere in BatteryHub only; the device itself is not changed).
 - **Battery alerts** let you choose a Windows notification threshold per device (5% by default) independently of the icon colour, or turn the notification off. XInput controllers can also use a configurable vibration alert with a test button.
 - **Charging at a glance:** green ⚡ while charging, blue ⚡ at 100%, red percentage at or below the device's warning level (earbuds: each bud on its own).
-- **Colour by level** (optional, *Appearance* → *Colour by level*): the percentage and the ring's arc turn green, yellow or red with the level: red at or below the device's warning level, yellow up to twice it, green above (with the default 15%: 0–15 / 16–30 / 31–100%). The icon keeps its own colour and on power the bolt stays green / blue; earbuds: each bud on its own.
+- **Colour by level** (optional, *Settings* → *Widget* → *Colour by level*): the percentage and the ring's arc turn green, yellow or red with the level: red at or below the device's warning level, yellow up to twice it, green above (with the default 15%: 0–15 / 16–30 / 31–100%). The icon keeps its own colour and on power the bolt stays green / blue; earbuds: each bud on its own.
 - **Per-device warning level:** 50 / 40 / 30 / 20 / 15 / 10 / 5%.
 - **Reacts at once** when a receiver, cable or Bluetooth device connects or disconnects, and within ~10 s when a headset on a 2.4 GHz dongle is switched on or off.
 - **Refresh interval** of 1 / 5 / 10 / 30 minutes or 1 hour.
 - **More monitors:** show the widget on all monitors, the main one only, or only one other monitor; on every taskbar it sits right next to that taskbar's clock and appears at the same moment.
 - **Notification-area icons instead** (optional): one icon per device that Windows itself places, so it can be dragged between other tray icons and never overlaps other taskbar widgets.
-- **Network speed** (off by default: right-click → *PC sensors* → *Show network speed*): live download and upload in the sensors' widget. The card shows both rates and the total bytes received and sent over the last five minutes of monitoring. It counts active hardware adapters, including local traffic, without counting a VPN's virtual adapter twice. The network sensor's right-click submenu has **Internet speed test (browser)...**, which opens [Cloudflare Speed Test](https://speed.cloudflare.com/) to measure the external connection on demand. The widget itself reads Windows counters locally.
+- **Add-ons** (*Add-ons* in BatteryHub's window), each switched on, updated and removed on its own:
+  - **Components:** CPU, GPU, RAM, temperatures and network speed, each a widget of its own with a card of the last five minutes. GPU load is the busiest engine of any graphics card, as Windows counts it for Task Manager; network speed counts active hardware adapters, without counting a VPN's virtual adapter twice.
+  - **Music:** what is playing, with the player's buttons, in four looks off the taskbar or on the whole screen, and the song's lyrics if you switch them on.
+  - **Microphone:** a click mutes and unmutes it.
+  - **Your own:** an add-on is a small program in any language that tells BatteryHub what to show. The guide is [docs/ADDONS.md](docs/ADDONS.md). Unofficial add-ons are not checked by BatteryHub: use only those you trust.
+- **Widgets anywhere:** drag a widget off the taskbar onto the desktop, join several into one, lock them, show them on every monitor or hide them in full screen. Drag one back to the taskbar to return it.
+- **Mouse settings** in the device's window, for mice whose protocol is known: DPI stages, polling rate, lift-off distance, auto sleep and the low battery threshold. Only what the mouse offers on its current connection is shown, and a value counts as changed once the mouse confirms it. Most models were not tried on hardware here.
+- **Keyboard settings:** key mapping and lighting on a PMO Wave 75 (over USB with its VIA firmware) and the MCHOSE G75 PRO V2.
+- **Sony headphones:** noise cancelling, ambient sound or off, from the device's window.
+- **Tests** for a mouse, a keyboard and a gamepad: buttons, scrolling, chatter, polling rate, stick drift. Input is read only while the window is in front.
+- **28 colour themes**, 14 dark and 14 light, for the cards and windows.
 - **Next to other taskbar widgets:** when another program places its own widget in the taskbar (network or CPU meters...), BatteryHub sits left of it instead of on top of it. The same goes for the taskbar's own items next to the clock, such as the Windows widgets (weather) button when the taskbar icons are aligned left; it never moves past the task buttons.
-- **CPU, GPU and RAM** (off by default: right-click → *PC sensors* → *Show CPU, GPU and RAM*): each in a widget of its own, beside the devices' one until you move it (the same *Position* menu and drag as for the devices; one moves without the others), in the widget's style, the ring style included. The card shows the last five minutes and the memory used, available and in total. Each has its menu (name, icon, colour, hover, order). GPU load: the busiest engine of any graphics card, as Windows counts it for Task Manager. Nothing of it goes to the dashboard, and no kernel driver is installed.
-- **CPU and GPU temperatures** (off by default: right-click → *PC sensors* → *Temperature*). The processor's temperature is not something Windows offers. Switching it on asks once for administrator rights: BatteryHub then installs the [PawnIO](https://pawnio.eu) driver with winget (unless you have it), in a window that shows the progress; if winget fails, it offers to open pawnio.eu so you can install the driver yourself, and a small helper in Program Files that only reads the temperature and runs only while the temperature is shown (AMD Zen and Intel; *Remove the CPU temperature driver...* in the same menu or uninstalling BatteryHub removes both, PawnIO only if BatteryHub installed it). Without that it also takes the reading from [Core Temp](https://www.alcpu.com/CoreTemp/), HWiNFO (with *Shared Memory Support* on; its free version turns that off after 12 hours) or MSI Afterburner (with the CPU temperature monitored), while one of them runs. A temperature on its own has a thermometer over `CPU` or `GPU`. Each can also stand beside its load under the same icon. The card charts the reading over the last five minutes. The graphics card's is read from Windows' graphics kernel, as Task Manager shows it, on NVIDIA and AMD cards while the adapter is powered on and doing work; no vendor library is loaded and NVIDIA's `nvml.dll` is no longer used.
+- **CPU and GPU temperatures** (in the *Components* add-on, off by default). The processor's temperature is not something Windows offers. Switching it on asks once for administrator rights: the add-on then installs the [PawnIO](https://pawnio.eu) driver with winget (unless you have it), in a window that shows the progress; if winget fails, it offers to open pawnio.eu so you can install the driver yourself, and a small helper in Program Files that only reads the temperature and runs only while the temperature is shown (AMD Zen and Intel; on ARM there is no driver to install: Windows' own thermal zones are read; *Remove the CPU temperature driver...* in the widget's menu or uninstalling BatteryHub removes both, PawnIO only if BatteryHub installed it). The graphics card's is read from Windows' graphics kernel, as Task Manager shows it, while the adapter is powered on and doing work.
 - **Keep a device on the taskbar when it disconnects** (device menu, off by default): it stays, dimmed, with its last level.
 - **Not enough room:** the widget first switches to the narrower ring style; only when that does not fit either does it hide, and with no room on any taskbar the levels become notification-area icons.
 - **Different widgets per monitor:** with *Mirror other widgets* off, each monitor's widget has its own place, order, style, background, connection icons, CPU / GPU / RAM and shown devices.
 - **Position and background:** move the widget further from the clock or up / down (presets, or in 10 px steps), and an optional plate behind it for transparent taskbars.
 - **Start with Windows** and **automatic update check** switched on or off right from the menu.
 - **Check for updates** from the menu, with a SHA-256-verified download.
-- **22 languages** (English, বাংলা, Polski, Deutsch, Français, Español, Português (Brasil), Italiano, Nederlands, Čeština, Magyar, Svenska, Русский, Українська, Türkçe, 日本語, 한국어, 简体中文, 繁體中文, Tiếng Việt, Bahasa Indonesia, ไทย), following the Windows display language or chosen in the menu, and **your own**: *Language → Create your own language...* writes a file with every text to translate (see [Your own language](#translations-create-your-own-language)).
+- **23 languages** (English, বাংলা, Polski, Deutsch, Français, Español, Português (Brasil), Română, Italiano, Nederlands, Čeština, Magyar, Svenska, Русский, Українська, Türkçe, 日本語, 한국어, 简体中文, 繁體中文, Tiếng Việt, Bahasa Indonesia, ไทย), following the Windows display language or chosen in the menu, and **your own**: *Language → Create your own language...* writes a file with every text to translate (see [Your own language](#translations-create-your-own-language)).
 - **Hide a device from the taskbar** (per device, from its menu): BatteryHub keeps monitoring it for battery alerts and history and lists it in the menu.
 - **Your order:** drag a device along the widget to another place (the others slide aside), or use *Move left / Move right* in its menu; every device keeps its place, and a device seen for the first time starts on the far left.
 - **Gone devices are forgotten:** a device not connected for 7 days loses its history, place, name and settings, so a device plugged in once does not stay around.
@@ -133,8 +163,8 @@ Your warning levels, device names, options and battery history are kept either w
 - **Not enough room on the taskbar?** When the widget would cover task buttons, it hides on that taskbar (each monitor on its own); when no taskbar has room, the levels move to notification-area icons, said in a notification the first time only, and the widget comes back as soon as there is room.
 - **Windows 11 style menu:** the right-click menu is drawn like Windows 11's own context menus, dark or light like the taskbar.
 - **Request support for a device** from the menu: pick a device that is not shown; the request is copied with what is needed to add it, and the device-requests forum on [Discord](https://discord.gg/ST5YWwcCxb) opens: make a new post for the device and paste it there.
-- **Mouse DPI** on the hover card (Razer, Logitech), shown when the mouse is awake; *Appearance → Mouse DPI on the hover card* turns it off, and mice are then not asked for it; *Show DPI on the hover card* in a mouse's own menu hides it for that mouse only. Razer: the on-board stages as chips, the one in use highlighted; a left click switches to a stage, a right click → *Modify DPI* edits its value (100–20000, stored on the mouse); tried on a Viper Ultimate by its author. Logitech (HID++ `2201` / `2202`, as [Solaar](https://github.com/pwr-Solaar/Solaar) uses them): the DPI in use next to 400 / 800 / 1600 / 3200, as far as the mouse supports them; a click sets one, *Modify DPI* takes any value (the nearest supported one is used). New and not tried on a Logitech mouse here; a mouse running its on-board profile may refuse the change.
-- **Tiny:** about 1–1.5 MB of RAM (Task Manager "Memory") and about 0.2 s of CPU time per minute.
+- **Mouse DPI** on the hover card (Razer, Logitech), shown when the mouse is awake; *Settings → System → Mouse DPI on the hover card* turns it off, and mice are then not asked for it; *Show DPI on the hover card* in a mouse's own menu hides it for that mouse only. Razer: the on-board stages as chips, the one in use highlighted; a left click switches to a stage, a right click → *Modify DPI* edits its value (100–20000, stored on the mouse); tried on a Viper Ultimate by its author. Logitech (HID++ `2201` / `2202`, as [Solaar](https://github.com/pwr-Solaar/Solaar) uses them): the DPI in use next to 400 / 800 / 1600 / 3200, as far as the mouse supports them; a click sets one, *Modify DPI* takes any value (the nearest supported one is used). New and not tried on a Logitech mouse here; a mouse running its on-board profile may refuse the change.
+- **Small:** about 1.5 MB of RAM (Task Manager "Memory") and 1.3 s of CPU time per minute without add-ons ([measured](#resource-usage-vs-the-original)).
 - **One copy only:** starting BatteryHub again while it runs does nothing.
 - **Left or right taskbar** (Windows 11): the widget becomes a column above the notification area, and the hover card opens beside the taskbar.
 - **Safe fallback** to notification-area icons on an unknown Explorer layout.
@@ -144,7 +174,7 @@ Your warning levels, device names, options and battery history are kept either w
 | On the strip | Meaning |
 |---|---|
 | **Red** percentage | At or below the device's warning level (default 15%) |
-| **Yellow** / **green** percentage | With *Appearance* ▸ *Colour by level* on: up to twice the warning level / above it (the ring's arc too) |
+| **Yellow** / **green** percentage | With *Settings* ▸ *Widget* ▸ *Colour by level* on: up to twice the warning level / above it (the ring's arc too) |
 | **Green ⚡** | Plugged in and charging |
 | **Blue ⚡** | Plugged in and charged to 100% |
 | Dimmed | Asleep (receiver still plugged in), showing the last known value |
@@ -153,38 +183,38 @@ Left click does nothing (on purpose: the strip stays out of the way). **Right cl
 
 | Menu item | What it does |
 |---|---|
-| *Device name (level, state; earbuds: L: / R:)* ▸ | *Dashboard...*, *Battery history*, *Statistics* (the dashboard on that tab), *Rename device...*, *Red warning at or below* 50 / 40 / 30 / 20 / **15** / 10 / 5%, *Battery alerts...* (notifications on at 5% by default, vibration off by default), *Red icon at the warning level* (off by default; earbuds: each bud on its own), *Icon colour* (the taskbar's, the brand's, e.g. Razer green or Logitech blue, six ready-made colours or your own), *Custom icon...* and *Use the built-in icon*, *Card background...* (a picture of your own behind this device's hover card, covered by the card colour at 30 / 45 / **60** / 75 % so the text stays readable; *Use the plain card background* brings the plain card back; *Card colour over the picture* sets the strength) (the reset entry is always listed and clickable once your icon is set; it is also a button in the dashboard; an ICO / PNG / BMP / GIF / JPEG file is scaled to the strip, card and dashboard, or to the centre of the ring; the built-in icon is used again if the file cannot be read), *Join with another connection* ▸ (two connections of one physical device become one; their readings, history, settings and the 7-day chart are combined under the chosen connection; a connection that is off right now can be chosen too, e.g. a receiver while the device is on Bluetooth, #818; *Separate the connections again* undoes it, but deletes their battery history; #644), and *Show on the taskbar* (**on** by default; turned off, the device leaves the strip, its tooltip and the hover card but stays in this menu, still read, with its history and battery alerts), *On hover* ▸ (*Card with details*, the default; *Only the name and level (tooltip)*, the short tooltip of the first versions, e.g. "Mouse: 80% (charging)"; or *Nothing* (only the highlight); plus *Battery chart on the card* and *Time left on the card*, both **on** by default), *Card on click* (separate from *On hover*: pin the card with a left click, #439; no hover highlight while it is pinned), *Battery only (no history, statistics or forecast)* (off by default; turning it on asks first, deletes the device's history and statistics, and from then on nothing is recorded or worked out for it, only its level is shown), *Glowing icon* (off by default: a soft glow around its icon, in the icon's colour), *Move left* / *Move right* (its place on the strip; dragging it there works too) and *Reset measurements...* (asks first, then deletes the device's history and statistics) |
+| *Device name (level, state; earbuds: L: / R:)* ▸ | *Dashboard...* and *Settings*, the device's page under *My devices*: *Battery history*, *Statistics* (the dashboard on that tab), *Rename device...*, *Red warning at or below* 50 / 40 / 30 / 20 / **15** / 10 / 5%, *Battery alerts...* (notifications on at 5% by default, vibration off by default), *Red icon at the warning level* (off by default; earbuds: each bud on its own), *Icon colour* (the taskbar's, the brand's, e.g. Razer green or Logitech blue, six ready-made colours or your own), *Custom icon...* and *Use the built-in icon*, *Card background...* (a picture of your own behind this device's hover card, covered by the card colour at 30 / 45 / **60** / 75 % so the text stays readable; *Use the plain card background* brings the plain card back; *Card colour over the picture* sets the strength) (the reset entry is always listed and clickable once your icon is set; it is also a button in the dashboard; an ICO / PNG / BMP / GIF / JPEG file is scaled to the strip, card and dashboard, or to the centre of the ring; the built-in icon is used again if the file cannot be read), *Join with another connection* ▸ (two connections of one physical device become one; their readings, history, settings and the 7-day chart are combined under the chosen connection; a connection that is off right now can be chosen too, e.g. a receiver while the device is on Bluetooth, #818; *Separate the connections again* undoes it, but deletes their battery history; #644), and *Show on the taskbar* (**on** by default; turned off, the device leaves the strip, its tooltip and the hover card but stays in this menu, still read, with its history and battery alerts), *On hover* ▸ (*Card with details*, the default; *Only the name and level (tooltip)*, the short tooltip of the first versions, e.g. "Mouse: 80% (charging)"; or *Nothing* (only the highlight); plus *Battery chart on the card* and *Time left on the card*, both **on** by default), *Card on click* (separate from *On hover*: pin the card with a left click, #439; no hover highlight while it is pinned), *Battery only (no history, statistics or forecast)* (off by default; turning it on asks first, deletes the device's history and statistics, and from then on nothing is recorded or worked out for it, only its level is shown), *Glowing icon* (off by default: a soft glow around its icon, in the icon's colour), *Move left* / *Move right* (its place on the strip; dragging it there works too) and *Reset measurements...* (asks first, then deletes the device's history and statistics) |
 | *Refresh devices* | Full rescan; devices that are gone disappear |
 | *Refresh battery levels* | Reads the levels again |
-| *Appearance* ▸ *Icons* ▸ *Show the icon when no device is connected* | **On** by default: with no device the strip shows a grey battery, so there is always something to right-click. Turned off, the strip stays empty then and BatteryHub's own icon appears in the notification area instead (right-click it for this menu) |
-| *Appearance* ▸ *Icons above percentages (narrower)* | **Off** by default. Each device's icon above its level, so the strip takes about half the width (when the taskbar is tall enough; by [DyAvr](https://github.com/DyAvr), #456) |
-| *Appearance* ▸ *Icons* ▸ *Show as notification-area icons (Windows arranges them)* | **Off** by default. Instead of the strip, one notification-area icon per device with its level drawn in it. Windows places these icons like any other: drag them to reorder or in and out of the hidden icons. New icons start hidden behind ^ (Windows 11 does that for every app): drag them onto the taskbar or turn them on in *Settings → Personalization → Taskbar → Other system tray icons* once; Windows remembers it per device |
-| *Appearance* ▸ *Background behind taskbar text (for translucent taskbars)* | **Off** by default. A rounded plate in the taskbar's colour behind the widget, so it stays readable on a transparent taskbar (TranslucentTB, Windhawk Taskbar Styler...) |
-| *Appearance* ▸ *Ring style* | **Off** by default. Each device as its icon inside a ring filled clockwise to its level: green on power, red when low (with *Colour by level*: the colour of the level), otherwise in the icon's colour; the level is spread over the arc left after the top gap opens (87% fills 87% of the visible ring, never the whole thing), and the top arc opens with rounded ends and a green bolt moves into the gap, with unplugging playing the same one-second animation backwards; a custom icon sits in the middle of the ring |
-| *Appearance* ▸ *Show battery bar* | **Off** by default. A small bar of the level under the percentage, or in its place; with the ring style, beside the ring (by [huantuoshen-prog](https://github.com/huantuoshen-prog), #1012) |
-| *Appearance* ▸ *Show battery percentage* | The level in figures: **on** by default, and **off** by default beside a ring (each style has its own choice). A level that is not known keeps its `?` |
-| *Appearance* ▸ *Percentage text size* ▸ | 12 to 16 px (**13**), and *Bold percentage text* |
-| *Appearance* ▸ *Icons* ▸ *Captions for devices of the same kind* | **On** by default. With two or more devices of one kind on the strip, each icon gets up to 3 letters from the device's name in its corner (`MX`, `V2`; renaming the device changes them), or a number when the names don't tell them apart. Not in the ring style or on a vertical taskbar (asked for in #1026) |
-| *Appearance* ▸ *Icons* ▸ *Show connection icons* | **Off** by default. A single small grey icon right after the percentage: Wi-Fi with a bolt for LIGHTSPEED, Wi-Fi for Wi-Fi / 2.4 GHz, the Bluetooth logo for BT, USB or HID glyphs for cable / HID. It fades in on enable and fades out on disable, in both cases |
-| *Appearance* ▸ *Charging animation* | **Off** by default. A green light passes over every charging device |
-| *Appearance* ▸ *Colour by level (green, yellow, red)* | **Off** by default. The percentage and the ring's arc in the colour of the level: red at or below the device's warning level, yellow up to twice it, green above (default warning 15%: 0–15 / 16–30 / 31–100%). The icon keeps its colour, the bolt and the ring on power stay green / blue, each bud of earbuds on its own; CPU / GPU / RAM are not coloured. With *Mirror other widgets* off, each monitor's widget has its own setting |
-| *Widget position* ▸ (the sides) ▸ | **Right** (default, next to the clock), **Next to the icons** (right after the last task button, also when they are centred), **Before the icons** (right before the first task button; centred taskbar icons only) or **Left**: right after the last taskbar icon when they are aligned left, or at the taskbar's left end (after the widgets / weather button, never on top of it) when they are centred; it follows as icons come and go. Horizontal taskbars only; *Position on the taskbar* applies to the right side |
-| *Widget position* ▸ *Position on the taskbar* ▸ | **Next to the notification area** or 20 to 200 px to the left of it (in 20 px steps), e.g. to make room for another taskbar widget (iCUE, network meters...). *Move 10 px left / right* at the bottom moves it in 10 px steps to any place (shown as *Custom*). **Change position** lets the widget follow the mouse anywhere along the taskbar; a click puts it down (right-click: back where it was). Also applies on other monitors (unless *Mirror other widgets* is off) |
-| *Widget position* ▸ *Height on the taskbar* ▸ | 5 / 10 / 15 px up, **Centred**, or 5 / 10 / 15 px down; *Move 10 px up / down* at the bottom moves it in 10 px steps (up to 40 px, shown as *Custom*). Also applies on other monitors |
-| *Widget position* ▸ *Show widget on* ▸ | Only with more than one monitor: *All monitors* / **Main monitor only** / *Display 2 (left) only*... The monitor is remembered by its identity, not its number; while it is unplugged the widget is on the main taskbar. Other monitors need *Show my taskbar on all displays* in Windows (taskbars of other programs, e.g. DisplayFusion, are not supported) |
-| *Widget position* ▸ *Mirror other widgets* | **On** by default (with more than one monitor): every taskbar's widget has the same place, height and device order. Off: each taskbar's widget is on its own; right-click it on its monitor to change its place and height there, and drag its devices into an order of their own. Either way each widget is drawn for its own monitor's scaling and resolution |
-| *Widget position* ▸ *Lock device positions* | **Off** by default. The devices can't be dragged on the strip or moved with *Move left / right* |
-| *PC sensors* ▸ *Temperature* ▸ | Switch *CPU temperature* and *GPU temperature* on or off separately. *Show the temperature beside the ring* (**on**; ring style only) and *Turn red from* 60 to 90 °C or never (**80 °C**). **°C** (default) or **°F** applies to the taskbar and the hover cards on every monitor |
-| *Battery reading* ▸ *Disconnect idle Bluetooth controllers* ▸ | Drops the Bluetooth link of a gamepad with no button, stick or trigger input for 10, 15, 30 or 60 minutes (off by default); the pairing stays |
-| *Battery reading* ▸ *Refresh battery every* ▸ | **1 minute** / 5 / 10 / 30 minutes / 1 hour |
-| *Battery reading* ▸ *Refresh when a device connects or disconnects* | **On** by default; see below |
-| *Battery reading* ▸ *Pause battery reads while a game is full screen* | **Off** by default. When on, no reads while a full-screen or borderless full-screen program has the focus (they make some games stutter), one read as soon as it no longer does; low-battery alerts wait until then; *Refresh* in the menu still reads at once (#1036) |
-| *Notifications* ▸ *Notify when fully charged* | One notification when a device seen charging becomes full (off by default) |
-| *Notifications* ▸ *Low-battery sound* ▸ | **Off** by default. Plays a sound once when a device drops to 20% and once at 10% (again only after it has risen above 25% / 15%); not while charging, not for CPU / GPU / RAM. Windows' own *low battery* sound, or an imported `.wav`; *Test sound* and *Reset to Windows default*. By [huantuoshen-prog](https://github.com/huantuoshen-prog), #1013 |
-| *Settings* ▸ *Language* ▸ | **Windows language (...)** (the default, with the language it resolves to in brackets: the Windows *display* language, or English when BatteryHub has no translation for it), or one of the languages listed. The region and format setting (date, number format) does not count: with an English Windows and Polish formats, BatteryHub is in English until you pick *Polski*. *Create your own language...* and *Open the languages folder*: see [Your own language](#translations-create-your-own-language) |
-| *Settings* ▸ *Automatically start with Windows* | Adds or removes BatteryHub's autostart entry (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\BatteryHub Taskbar`) |
-| *Settings* ▸ *Automatically check for updates* | **Off** by default. When on, BatteryHub checks GitHub once, about 2 s after it starts (not while it runs; if the network is not up yet it tries again every 15 s, up to 8 times); if there is a new version you get the same question as with *Check for updates...* |
-| *Settings* ▸ *Install updates silently* | **Off** by default; needs the automatic check. When the check finds a new version, BatteryHub downloads it, verifies its SHA-256 checksum and installs it in the background: no question, no setup window, no "Update finished" message. Settings and autostart are kept. |
+| *Settings* ▸ *Taskbar* ▸ *Show the icon when no device is connected* | **On** by default: with no device the strip shows a grey battery, so there is always something to right-click. Turned off, the strip stays empty then and BatteryHub's own icon appears in the notification area instead (right-click it for this menu) |
+| *Settings* ▸ *Widget* ▸ *Icons above percentages (narrower)* | **Off** by default. Each device's icon above its level, so the strip takes about half the width (when the taskbar is tall enough; by [DyAvr](https://github.com/DyAvr), #456) |
+| *Settings* ▸ *Taskbar* ▸ *Show as notification-area icons (Windows arranges them)* | **Off** by default. Instead of the strip, one notification-area icon per device with its level drawn in it. Windows places these icons like any other: drag them to reorder or in and out of the hidden icons. New icons start hidden behind ^ (Windows 11 does that for every app): drag them onto the taskbar or turn them on in *Settings → Personalization → Taskbar → Other system tray icons* once; Windows remembers it per device |
+| *Settings* ▸ *Taskbar* ▸ *Background behind taskbar text (for translucent taskbars)* | **Off** by default. A rounded plate in the taskbar's colour behind the widget, so it stays readable on a transparent taskbar (TranslucentTB, Windhawk Taskbar Styler...) |
+| *Settings* ▸ *Widget* ▸ *Ring style* | **Off** by default. Each device as its icon inside a ring filled clockwise to its level: green on power, red when low (with *Colour by level*: the colour of the level), otherwise in the icon's colour; the level is spread over the arc left after the top gap opens (87% fills 87% of the visible ring, never the whole thing), and the top arc opens with rounded ends and a green bolt moves into the gap, with unplugging playing the same one-second animation backwards; a custom icon sits in the middle of the ring |
+| *Settings* ▸ *Widget* ▸ *Show battery bar* | **Off** by default. A small bar of the level under the percentage, or in its place; with the ring style, beside the ring (by [huantuoshen-prog](https://github.com/huantuoshen-prog), #1012) |
+| *Settings* ▸ *Widget* ▸ *Show battery percentage* | The level in figures: **on** by default, and **off** by default beside a ring (each style has its own choice). A level that is not known keeps its `?` |
+| *Settings* ▸ *Widget* ▸ *Percentage text size* ▸ | 12 to 16 px (**13**), and *Bold percentage text* |
+| *Settings* ▸ *Widget* ▸ *Captions for devices of the same kind* | **On** by default. With two or more devices of one kind on the strip, each icon gets up to 3 letters from the device's name in its corner (`MX`, `V2`; renaming the device changes them), or a number when the names don't tell them apart. Not in the ring style or on a vertical taskbar (asked for in #1026) |
+| *Settings* ▸ *Widget* ▸ *Show connection icons* | **Off** by default. A single small icon on the lower right corner of the ring, where it takes no room, or right after the percentage in the other styles: Wi-Fi with a bolt for LIGHTSPEED, Wi-Fi for Wi-Fi / 2.4 GHz, the Bluetooth logo for BT, USB or HID glyphs for cable / HID. It fades in on enable and, on the ring, fades out on disable |
+| *Settings* ▸ *Widget* ▸ *Charging animation* | **Off** by default. A green light passes over every charging device |
+| *Settings* ▸ *Widget* ▸ *Colour by level (green, yellow, red)* | **Off** by default. The percentage and the ring's arc in the colour of the level: red at or below the device's warning level, yellow up to twice it, green above (default warning 15%: 0–15 / 16–30 / 31–100%). The icon keeps its colour, the bolt and the ring on power stay green / blue, each bud of earbuds on its own; CPU / GPU / RAM are not coloured. With *Mirror other widgets* off, each monitor's widget has its own setting |
+| *Settings* ▸ *Taskbar* ▸ *Widget position* ▸ | **Right** (default, next to the clock), **Next to the icons** (right after the last task button, also when they are centred), **Before the icons** (right before the first task button; centred taskbar icons only) or **Left**: right after the last taskbar icon when they are aligned left, or at the taskbar's left end (after the widgets / weather button, never on top of it) when they are centred; it follows as icons come and go. Horizontal taskbars only; *Position on the taskbar* applies to the right side |
+| *Settings* ▸ *Taskbar* ▸ *Position on the taskbar* ▸ | **Next to the notification area** or 20 to 200 px to the left of it (in 20 px steps), e.g. to make room for another taskbar widget (iCUE, network meters...). *Move 10 px left / right* at the bottom moves it in 10 px steps to any place (shown as *Custom*). **Change position** lets the widget follow the mouse anywhere along the taskbar; a click puts it down (right-click: back where it was). Also applies on other monitors (unless *Mirror other widgets* is off) |
+| *Settings* ▸ *Taskbar* ▸ *Height on the taskbar* ▸ | 5 / 10 / 15 px up, **Centred**, or 5 / 10 / 15 px down; *Move 10 px up / down* at the bottom moves it in 10 px steps (up to 40 px, shown as *Custom*). Also applies on other monitors |
+| *Settings* ▸ *Taskbar* ▸ *Show widget on* ▸ | Only with more than one monitor: *All monitors* / **Main monitor only** / *Display 2 (left) only*... The monitor is remembered by its identity, not its number; while it is unplugged the widget is on the main taskbar. Other monitors need *Show my taskbar on all displays* in Windows (taskbars of other programs, e.g. DisplayFusion, are not supported) |
+| *Settings* ▸ *Taskbar* ▸ *Mirror other widgets* | **On** by default (with more than one monitor): every taskbar's widget has the same place, height and device order. Off: each taskbar's widget is on its own; right-click it on its monitor to change its place and height there, and drag its devices into an order of their own. Either way each widget is drawn for its own monitor's scaling and resolution |
+| *Settings* ▸ *Taskbar* ▸ *Lock device positions* | **Off** by default. The devices can't be dragged on the strip or moved with *Move left / right* |
+| *Add-ons* ▸ *Components* | Each sensor on or off, *Temperature unit* (**°C** or °F), *Turn red from* 60 to 90 °C or never (**80 °C**), and *Hover card shows the programs using the most* |
+| *Settings* ▸ *System* ▸ *Disconnect idle Bluetooth controllers* ▸ | Drops the Bluetooth link of a gamepad with no button, stick or trigger input for 10, 15, 30 or 60 minutes (off by default); the pairing stays |
+| *Settings* ▸ *System* ▸ *Refresh battery every* ▸ | **1 minute** / 5 / 10 / 30 minutes / 1 hour |
+| *Settings* ▸ *System* ▸ *Refresh when a device connects or disconnects* | **On** by default; see below |
+| *Settings* ▸ *System* ▸ *Pause battery reads while a game is full screen* | **Off** by default. When on, no reads while a full-screen or borderless full-screen program has the focus (they make some games stutter), one read as soon as it no longer does; low-battery alerts wait until then; *Refresh* in the menu still reads at once (#1036) |
+| *Settings* ▸ *System* ▸ *Notify when fully charged* | One notification when a device seen charging becomes full (off by default) |
+| *Settings* ▸ *System* ▸ *Low-battery sound* ▸ | **Off** by default. Plays a sound once when a device drops to 20% and once at 10% (again only after it has risen above 25% / 15%); not while charging, not for CPU / GPU / RAM. Windows' own *low battery* sound, or an imported `.wav`; *Test sound* and *Reset to Windows default*. By [huantuoshen-prog](https://github.com/huantuoshen-prog), #1013 |
+| *Settings* ▸ *System* ▸ *Language* ▸ | **Windows language (...)** (the default, with the language it resolves to in brackets: the Windows *display* language, or English when BatteryHub has no translation for it), or one of the languages listed. The region and format setting (date, number format) does not count: with an English Windows and Polish formats, BatteryHub is in English until you pick *Polski*. *Create your own language...* and *Open the languages folder*: see [Your own language](#translations-create-your-own-language) |
+| *Settings* ▸ *System* ▸ *Automatically start with Windows* | Adds or removes BatteryHub's autostart entry (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\BatteryHub Taskbar`) |
+| *Settings* ▸ *System* ▸ *Automatically check for updates* | **Off** by default. When on, BatteryHub checks GitHub once, about 2 s after it starts (not while it runs; if the network is not up yet it tries again every 15 s, up to 8 times); if there is a new version you get the same question as with *Check for updates...* |
+| *Settings* ▸ *System* ▸ *Install updates silently* | **Off** by default; needs the automatic check. When the check finds a new version, BatteryHub downloads it, verifies its SHA-256 checksum and installs it in the background: no question, no setup window, no "Update finished" message. Settings and autostart are kept. |
 | *Help* ▸ *Check for updates...* | "No new updates", or "A new update is available: v1.1 → v1.x - update now?". *Yes* downloads the setup, checks it against the release's SHA-256 checksum and starts it; it updates and restarts BatteryHub, keeping your settings and autostart |
 | *Help* ▸ *Install another version...* | Opens the setup's list of all releases on GitHub, to go back to an older one (or install a newer one) |
 | *Help* ▸ *Request support for a device...* | Lists every device BatteryHub can see (HID, USB and Bluetooth; vendor-specific and audio devices first). Pick yours, check the name and type, add notes, and *Send* copies exactly what the window shows (name, type, your name (optional, the request is public), notes, vendor / product id, HID and USB interface summary, Windows build) and opens the device-requests forum on [BatteryHub's Discord](https://discord.gg/ST5YWwcCxb), where you make a new post for the device (its name as the title) and paste it; nothing is sent from the app. *Copy full report* copies the same plus the list of all devices. Also available as `batteryhub-taskbar.exe --report` |
@@ -205,9 +235,9 @@ The hover card and the menu follow the taskbar theme (dark or light); the *Reque
 
 ## Translations: create your own language
 
-BatteryHub comes in 22 languages (the files are in [`lang/`](lang)). If yours is missing, or a translation is wrong, you can write your own in a few minutes, with no programming:
+BatteryHub comes in 23 languages (the files are in [`lang/`](lang)). If yours is missing, or a translation is wrong, you can write your own in a few minutes, with no programming:
 
-1. Right-click BatteryHub → *Language* → **Create your own language...**. A file `my-language.txt` is written to `%LOCALAPPDATA%\BatteryHub\Languages` and opens in Notepad. It lists every text of BatteryHub, one per line:
+1. Right-click BatteryHub → *Settings* → *System* → *Language* → **Create your own language...**. A file `my-language.txt` is written to `%LOCALAPPDATA%\BatteryHub\Languages` and opens in Notepad. It lists every text of BatteryHub, one per line:
 
    ```
    @code = custom
@@ -221,7 +251,7 @@ BatteryHub comes in 22 languages (the files are in [`lang/`](lang)). If yours is
 
 2. Set **`@code`** to the language's code (e.g. `eo`, `ro`, `pt-PT`), **`@name`** to its own name (e.g. `Română`), as it should appear in the menu, and **`@decimal`** to its decimal separator: `.` (3.9 %/h) or `,` (3,9 %/h).
 3. Translate the text **after** each `=`; leave the English text before it as it is. Keep `{placeholders}` such as `{name}` or `{level}` and `\n` (a line break) unchanged. A line left empty, or removed, shows the English text.
-4. Save the file (UTF-8, Notepad's default), right-click BatteryHub → *Language* and pick your language. To see a change, pick it again.
+4. Save the file (UTF-8, Notepad's default), go to *Settings* → *System* → *Language* and pick your language. To see a change, pick it again.
 
 **Fixing a built-in translation:** give the file the code of that language (e.g. `@code = pl`) and keep only the lines you want to change; they replace the built-in ones, everything else stays.
 
@@ -261,30 +291,33 @@ Command line for scripts: `/install`, `/update`, `/uninstall`, `/S` (silent), `/
 | Settings | `HKCU\Software\BatteryHub\Taskbar`: `Thresholds` (per device), `RefreshMinutes`, `RefreshOnDeviceChange`, `SameNameJoinPrompt` (DWORD, 0 = no same-name offer, default on), `TaskbarOffset` (DWORD, gap from the clock in pixels), `TaskbarOffsetY` (DWORD, up / down shift in pixels, + = down), `WidgetMonitor` (`all`, `main` or a monitor id), `WidgetBackground`, `AutoCheckUpdates`, `SilentUpdates`, `NotificationIcons`, `ConnectionIcons` (DWORD), `History` (binary, last 24 hours of levels); per device also `IconFile` (path of a custom icon) and the `Merged` subkey (joined connections); `SameNameAsked` remembers pairs whose one-time join offer was already shown, each under its own subkey |
 | Autostart | `HKCU\...\Run` → `BatteryHub Taskbar` (if you chose it) |
 
-The original C++ BatteryHub uses different names (`Program Files\BatteryHub`, `HKCU\Software\WirelessBattery`, autostart `WirelessBattery`) and is never touched.
+The original C++ BatteryHub uses different names (`Program Files\BatteryHub`, `HKCU\Software\WirelessBattery`, autostart `WirelessBattery`) and its files and settings are never touched. Only one of the two runs at a time: when both are started, BatteryHub asks which one to keep.
 
 ## Resource usage vs. the original
 
-Both programs running **side by side on the same PC** (Windows 11 build 26300, x64, two monitors), the same devices connected (Logitech receiver, SteelSeries 2.4 GHz headset dongle, Bluetooth), default refresh (every minute). The original was given 75 s to start, then both were sampled every 2 s for 3 minutes on 30 November 2026 (the CPU / GPU / RAM widget off). Method, raw samples and older runs: [bench/RESULTS.md](bench/RESULTS.md).
+Both programs running **side by side on the same PC** (Windows 11 build 26300, x64, 12 threads, two monitors), the same devices connected, default refresh (every minute), sampled every 2 s for 2 minutes after 35 s to start, on 23 December 2026. BatteryHub ran twice: with its add-ons off, and with all three on (the processor's load on the taskbar, the music widget off it on both monitors). Method, raw samples and older runs: [bench/RESULTS.md](bench/RESULTS.md).
 
-| | **BatteryHub (Rust) 2.2** | BatteryHub (C++) 1.1.1 | |
+| | **BatteryHub (Rust) 3.0**, add-ons off | **BatteryHub (Rust) 3.0**, add-ons on | BatteryHub (C++) 1.1.5 |
 |---|---:|---:|---:|
-| **RAM in Task Manager** ("Memory" column), median | **0.44 MB** | 2.84 MB | 6.5× less |
-| RAM in Task Manager, average / max | **0.42 / 0.68 MB** | 2.80 / 3.11 MB | |
-| Working set incl. shared system DLLs | **1.30 MB** | 10.27 MB | |
-| Private bytes (commit) | **4.2 MB** | 6.4 MB | |
-| CPU time per minute | **0.44 s** | 1.37 s | 3.1× less |
-| Threads | **11** | 17 | |
-| Handles | **301** | 409 | |
-| Program file | 3,032 KB | **2,630 KB** | |
+| **RAM in Task Manager** ("Memory" column), median | **1.54 MB** | 3.95 MB | 2.79 MB |
+| RAM in Task Manager, average / max | **1.43 / 2.69 MB** | 3.61 / 5.39 MB | 2.74 / 3.56 MB |
+| Working set incl. shared system DLLs | **5.32 MB** | 10.35 MB | 10.55 MB |
+| Private bytes (commit) | **5.4 MB** | 10.1 MB | 6.4 MB |
+| CPU time per minute | **1.27 s** | 1.81 s | 1.88 s |
+| Of the whole processor | **0.18%** | 0.25% | 0.26% |
+| Threads | **17** | 25 | 18 |
+| Handles | 426 | 675 | **390** |
+| Program file | 6,413 KB | 6,413 KB | **4,201 KB** |
+
+The C++ version showed only the devices' batteries. Version 3.0 is heavier than 2.2 (0.44 MB and 0.44 s a minute on 30 November): it draws and moves the widgets itself on every monitor, and runs add-ons.
 
 Since v2.0, on the same PC (a 12-thread processor):
 
 - v2.2 keeps *Memory* in Task Manager under 1 MB: a small thread looks every 10 ms and hands back to Windows whatever goes over 0.7 MB, from the first moment. The pages come back from Windows' standby list without touching the disk, which costs a little processor time. What the program has committed (4 MB) stays the same. For moments of a few milliseconds a read can still hold up to 2 MB.
-- With *Show CPU, GPU and RAM* on: the graphics load now comes from Windows' graphics kernel, as in Task Manager, instead of NVIDIA's `nvml.dll`, which took about 20 MB at start. Each graphics card is asked once, and only about the engines in use. Measured with those sensors on, two monitors: 1 of 95 once-a-second looks was over 1 MB, at 1.06 MB (before: 28 MB at start, then 2.4 MB median); at start the busiest second took about 1.5% of the processor instead of 5–7%, later about 1.2 s of CPU time a minute.
+- With the PC sensors on (now the Components add-on): the graphics load now comes from Windows' graphics kernel, as in Task Manager, instead of NVIDIA's `nvml.dll`, which took about 20 MB at start. Each graphics card is asked once, and only about the engines in use. Measured with those sensors on, two monitors: 1 of 95 once-a-second looks was over 1 MB, at 1.06 MB (before: 28 MB at start, then 2.4 MB median); at start the busiest second took about 1.5% of the processor instead of 5–7%, later about 1.2 s of CPU time a minute.
 - The release list of the *Help* menu and the automatic update check run in short-lived processes of their own, so the network libraries stay out of the widget.
 - The taskbar is checked far less after windows open and close: with a window opened and closed every 15 s, CPU time went from 1.06 s to 0.17 s a minute.
-- With *Show CPU, GPU and RAM* on a nearly full taskbar, the widget could redraw itself in a loop (the code v2.0 shipped had it): reproduced at 58 s of CPU a minute, 0.55 s after the fix.
+- With the PC sensors on a nearly full taskbar, the widget could redraw itself in a loop (the code v2.0 shipped had it): reproduced at 58 s of CPU a minute, 0.55 s after the fix.
 
 What keeps it small: the taskbar is looked at only when it can have changed, and in one call; settings are cached; Bluetooth LE is listened to only while reading; the device list is cached and rescanned only when it changes; only Bluetooth device nodes are enumerated; the Xbox input APIs and WinHTTP are loaded only when needed; the release list and the automatic update check run in processes that end right after; memory over 0.7 MB is handed back at once; Windows' segment heap.
 
@@ -306,7 +339,7 @@ The strip is a small layered window placed inside the taskbar, left of the notif
 
 On a horizontal primary taskbar, the strip can occupy up to eight adjacent notification-area slots while keeping its usual hover cards and right-click menu. It releases spare slots as the strip gets narrower and adds them back when needed. To try this placement:
 
-1. Turn off **Appearance → Icons → Show as notification-area icons (Windows arranges them)**.
+1. Turn off **Settings → Taskbar → Show as notification-area icons (Windows arranges them)**.
 2. Set the DWORD `WidgetInsideTray` to `1` under `HKEY_CURRENT_USER\Software\BatteryHub\Taskbar`, then restart BatteryHub.
 3. In Windows taskbar settings, enable the entries named `BatteryHub widget 1/8` through `8/8` as they appear. Keep the active slots together where you want the widget.
 
@@ -345,7 +378,8 @@ If the slots are hidden, separated, or too narrow for the strip, BatteryHub uses
 | ATK / VXE | Mice on the NK mouse NANO dongle `373B:1216` (e.g. ATK A9 PLUS 2.0, VXE R1 NK; protocol from [HaloBattery](https://github.com/HeyOkay/HaloBattery) and [mouse-battery](https://github.com/qwr79/mouse-battery)) |
 | Darmoshark | M3 and M3S on their Telink 2.4 GHz receivers `248A:FF30` / `248A:FF31` (protocol from [darmoshark-m3-configurator](https://github.com/Barba2k2/darmoshark-m3-configurator), MIT; M3S ids from the original project) |
 | Orbital Pathfinder V1 | Receiver `1915:0746` or USB cable `1915:0747`, shown as one mouse: exact level, charging and full (DMS v1 protocol from [Orbital Control](https://ctrl.orbitalworks.co/) and [OpenMouse mouse-protocol](https://github.com/OpenMouse-Project/mouse-protocol), AGPL-3.0; both connections tested on hardware) |
-| VGN / VXE / ATK keyboards (Evision) | VGN S99, V98 PRO, V98pro V2, N75 PRO, VXE75 (V2), VXE V87, ATK / VXE V75X and "Wireless Gaming Keyboard" (e.g. Feker Alice80) on the 2.4 GHz receiver `320F:5088` or USB cable `320F:5055` (protocol from [HaloBattery](https://github.com/HeyOkay/HaloBattery), MIT, and VGN HUB, as collected in the original project) |
+| VGN / VXE / ATK keyboards (Evision) | VGN S99, V98 PRO, V98pro V2, N75 PRO, VXE75 (V2), VXE V87, ATK / VXE V75X, AJAZZ AK966 (read by two owners, [#451](../../issues/451)) and "Wireless Gaming Keyboard" (e.g. Feker Alice80) on the 2.4 GHz receiver `320F:5088` or USB cable `320F:5055` (protocol from [HaloBattery](https://github.com/HeyOkay/HaloBattery), MIT, and VGN HUB, as collected in the original project) |
+| IQUNIX F97 | On the "IQUNIX Receiver" `320F:5048`: the Evision `04 1A` read, whose reply does not echo the sequence (level in report byte 8; the state byte stays 1, so no charging state) ([#1318](../../issues/1318)) |
 | Pulsar / Kysona / VXE / LAMZU (CompX) | Pulsar X2 V2 / X2H / X2A / Xlite V3 (`3554:F507` / `F508` / `F509`), Kysona M600 (`F57C` / `F57D` / `F5D5`), VXE R1 SE+ (`373B:1085`, `3554:F58F`), VXE Dragonfly R1 Pro (Max) (`3554:F58A` receiver, `F58C` cable), LAMZU Atlantis / Thorn generation on the LAMZU 4K Receiver (`3554:F510`, cable `F50F`), Attack Shark R11 Ultra (`3554:FB44` receiver, `FB43` cable, verified on both by [AS-R11Ultra-Battery-Tray](https://github.com/pixelinterest/AS-R11Ultra-Battery-Tray)), VGN Dragonfly 4K (`3554:F505` receiver, `F506` cable), VXE MAD R (`373B:104D` 1K dongle, `1040` 8K dongle, `103F` cable; shown as one mouse, checked on hardware over the cable and the 1K dongle in PR #865) (protocol from the Linux `hid-pulsar` driver, [vxe-r1-pro-max-battery](https://github.com/S1berla/vxe-r1-pro-max-battery) and [HaloBattery](https://github.com/HeyOkay/HaloBattery), MIT); ATK X1 Pro / Pro Max `373B:101A`, DELUX `3554:FB23` and HATOR Pulsar 3 Ultra `379A:3901` and HATOR Pulsar 3 PRO Wireless `379A:3904` (the last three not confirmed on hardware) |
 | Pulsar XS-1 TenZ | 8K Dongle Gen.2 (`3710:5406`) or USB cable (`3710:3415`); one logical device across both modes, with battery and charging status (CompX report 8; protocol details cross-checked against the original C++ BatteryHub, GPL-3.0); contributed by [fevegit](https://github.com/fevegit) in #174 |
 | Scyrox / ATK 8K (CompX) | Scyrox V6 / V8 on the SCYROX 8K Dongle `3554:F5F7` or USB cable `3554:F5F6`; ATK mice (e.g. Fire X 8K) on the ATK Mouse 8K Dongle `373B:101B`, ATK A9 Ultimate / F1 V2 on the "8k dongle-L" `373B:11D9`; Gravastar Mercury X `3554:F575`, LAMZU 1K Champion Receiver `3554:F50D`, IO Aurora `3554:FB08`, Red Square Kiro 1K `3554:FB5A`, VGN DragonFly F2 Ultra+ `3554:FB49`, VGN DragonFly F2 Pro Max `3554:FB3E` (checked on the reporter's mouse, [#524](../../issues/524)), Ardor Gaming Phantom Pro `3554:F5C4` and Phantom Pro V2 `3554:F52D` (CompX report 8; ids and protocol from [HaloBattery](https://github.com/HeyOkay/HaloBattery) and [MouseDock](https://github.com/late-autumn-gif/mousedock), both MIT, and [BrimDeck](https://github.com/MoFeng2223/BrimDeck), Apache-2.0) |
@@ -400,6 +434,7 @@ If the slots are hidden, separated, or too narrow for the strip, BatteryHub uses
 | Hitscan | Hyperlight X on the 8K dongle `3770:0300` (driver contributed in [#427](../../issues/427), measured on the mouse) or its cable `3770:0136`; Hyperlight on its 1K receiver `3770:0200`, older 8K dongle or cable `3770:0100` (CompX report 8, from [HaloBattery](https://github.com/HeyOkay/HaloBattery), MIT) |
 | AJAZZ 8K mice, AM Infinity 8K | Receiver `3151:5007` (protocol from [AJAZZ Control Center](https://github.com/Aiacos/ajazz-control-center), GPL-3.0, read there on an AJ159 APEX, as documented by [HaloBattery](https://github.com/HeyOkay/HaloBattery), MIT; no charging state) |
 | AJAZZ AJ200 / AJ200P NL AI mice | On their 2.4 GHz receivers (VID `363C`, e.g. AJ200P NL AI ULTRA `363C:ED0A`); protocol from [OpenMouse mouse-protocol](https://github.com/OpenMouse-Project/mouse-protocol), AGPL-3.0, checked there on one receiver (`ED1C`); not tried on hardware here |
+| AUSDOM mice | G02 / G02 Max, G03 SE / AIR / MAX / GT / Pro / Ultra, G04 AIR / Pro / Ultra, M05 Pro and M06 Pro over their 2.4 GHz receivers or USB cables (VID `363C`, `FFA0:0002`, read-only `0B 14` / `0B 13` queries from ausdomhub.com; tested on hardware on a G04 Pro 8K Dongle `363C:FF9B`; the remaining `363C` ids are untested here). CompX-based AUSDOM mice (`3554:F517` / `F5D5` / `FB35` receivers and `3554:F515` / `F511` / `FB36` cables: G03 V2, G06-3315, G06-3950, G06 GT, G07T) use CompX report 8 (untested here) |
 | GameSir | G7 Pro 8K PC (Aimlabs), XInput mode: exact percentage and charging flag from the vendor HID report. Hardware tested with the 2.4 GHz receiver `3537:10C6` and USB cable `3537:10C5`. Also `3537:1098` (e.g. Nova 2): percentage and a charging state (no level while charging), from the capture in [#826](../../issues/826) and [BrimDeck](https://github.com/MoFeng2223/BrimDeck); not tried on hardware here. The same report is read from the Cyclone 2 on `3537:100B` ([cyclone2-linux](https://github.com/vdemonchy/cyclone2-linux), as the original C++ BatteryHub reads it) and from the other G7 Pro editions `10B7` / `10B9` / `10C7`–`10CE` / `10FD` / `10FE` ([HaloBattery](https://github.com/HeyOkay/HaloBattery), MIT); these are not tried on hardware here |
 | HyperX | Cloud III S Wireless headset over its 2.4 GHz dongle `03F0:06BE` / `03F0:02CC`, and the Cloud Stinger 3 Wireless on `03F0:03C6` (same read, confirmed on the headset by [adskiykrik](https://github.com/adskiykrik), [#313](../../issues/313)) (protocol as documented by [HyperX-Battery-Tray](https://github.com/GuacamoleGH/HyperX-Battery-Tray), [hyperx-battery-logger](https://github.com/OZX-OG/hyperx-battery-logger) and [HyperHeadset](https://github.com/LennardKittner/HyperHeadset), all MIT) |
 | HyperX Cloud II Core Wireless, Cloud III Wireless | Over their 2.4 GHz dongles: Cloud II Core `03F0:0995` (second id `03F0:0795`), Cloud III Wireless `03F0:05B7` / `03F0:0C9D` (protocol from [HaloBattery](https://github.com/HeyOkay/HaloBattery) and [HyperHeadset](https://github.com/LennardKittner/HyperHeadset), both MIT) |
@@ -427,8 +462,8 @@ If the slots are hidden, separated, or too narrow for the strip, BatteryHub uses
 | SteelSeries Apex Pro Mini / TKL Wireless | `1038:1624`, cable `1038:1626`, TKL receiver `1038:1630` (same input report, not confirmed): level in 5 % steps and charging, from the keyboard's current input report; no command is sent. Worked out from the owner's logs against SteelSeries GG (the cable id from the owner's report, its reading not confirmed yet); not tried on hardware here, [#146](../../issues/146) |
 | ROCCAT | Syn Max Air headset over its 2.4 GHz receiver `1E7D:3A3F` (voltage curve; coarse level while charging) |
 | FNATIC | BOLT mouse over its receiver `2F0E:0203` (the USB cable `2F0E:0204` only marks it as charging); contributed by [Jere2201](https://github.com/Jere2201) in #48, from USBPcap captures, tested on hardware |
-| Attack Shark / Delux / Inphic | Mice (e.g. X1, X6 / R1, X11, IO Nova SE) on the Xenta 2.4 GHz receiver `1D57:FA60`, and the IO Nova SE on its USB cable (`1D57:2015`, same frames, from a USB capture in [#172](../../issues/172)) (protocol from [Attack Shark Battery KDE](https://gitlab.com/gabriel17166/Attack-Shark-Battery-KDE) and [attackshark-battery-windows](https://github.com/daeoxide/attackshark-battery-windows), both MIT); Delux M900 Pro and Inphic IN10 (R) MAX on the `1D57:FA65` receiver (frames from [omarchy-delux-m900](https://github.com/AeonArcHQ/omarchy-delux-m900), MIT, and the original project) |
-| Sony | DualShock 4, DualSense, DualSense Edge (USB; over Bluetooth the level needs *Battery reading* → *PlayStation battery over Bluetooth*, which some games cannot cope with, or a pad that Steam or a game already switched, [#906](../../issues/906)); INZONE H5, H9 II, PULSE 3D, Gold and Platinum wireless headsets (see below) |
+| Attack Shark / Delux / Inphic | Mice (e.g. X1, X6 / R1, X11, G3 Pro, IO Nova SE) on the Xenta 2.4 GHz receiver `1D57:FA60`, the G3 Pro on its USB cable (`1D57:212C`, charging only because its level byte stays frozen while wired; checked on hardware), and the IO Nova SE on its USB cable (`1D57:2015`, same frames, from a USB capture in [#172](../../issues/172)) (protocol from [Attack Shark Battery KDE](https://gitlab.com/gabriel17166/Attack-Shark-Battery-KDE) and [attackshark-battery-windows](https://github.com/daeoxide/attackshark-battery-windows), both MIT); Delux M900 Pro and Inphic IN10 (R) MAX on the `1D57:FA65` receiver (frames from [omarchy-delux-m900](https://github.com/AeonArcHQ/omarchy-delux-m900), MIT, and the original project) |
+| Sony | DualShock 4, DualSense, DualSense Edge (USB; over Bluetooth the level needs *Settings* → *System* → *PlayStation battery over Bluetooth*, which some games cannot cope with, or a pad that Steam or a game already switched, [#906](../../issues/906)); INZONE H5, H9 II, PULSE 3D, Gold and Platinum wireless headsets (see below) |
 | Steam Controller (2026) | Over its 2.4 GHz Puck `28DE:1304` (Proteus) or `28DE:1305` (Nereid), one entry per controller slot: exact level and charging from report `43`, listened to only — nothing is ever sent to the puck (report layout from [SDL](https://github.com/libsdl-org/SDL)'s Triton driver, zlib, cross-checked with [HaloBattery](https://github.com/HeyOkay/HaloBattery), MIT; the second id and a second controller are untested here, [#608](../../issues/608)) |
 | Apple | AirPods and Beats, from BLE proximity broadcasts (L / R / case) |
 | Bang & Olufsen Beoplay Portal | PC / PlayStation edition on its Beoplay Portal Link C dongle `0CD4:1038` (or its USB cable `0CD4:1036`, shown as charging): the standard Bluetooth LE Battery Level the headset keeps for the Bang & Olufsen app, read without pairing, as B&O's web updater reads it; found by B&O's company id `0x0103` and product `0x6015` in its scan response. Read every 5 minutes; no charging flag over the dongle. Tested on hardware (DH2P, firmware 1.1.4) |
@@ -594,6 +629,7 @@ If the slots are hidden, separated, or too narrow for the strip, BatteryHub uses
 | AULA Kunlun X5 | 2.4 GHz receiver `38A6:28F9`: level and charging, two read requests (protocol recovered and checked on hardware by Nickanet12, [#194](../../issues/194); not tried on hardware here) |
 | XIBERIA headsets | T10 `36F9:F001`, K06S `36F9:F002`, T7 `36F9:F008`, K03S `36F9:F016`: level only, listed only when they answer (as in the original C++ BatteryHub 1.1.3; not tried on hardware here, [#279](../../issues/279)) |
 | VXE V1, Havit H2039BG headsets | `10D6:0016`, `10D6:B011`: experimental, listed only when the dongle answers the battery read (as in the original C++ BatteryHub 1.1.3; not tried on hardware here, [#85](../../issues/85)) |
+| Dark Project HS5 V2 | `HS5` or `DP-HS-1015`, 2.4 GHz receiver `10D6:B011` on `FF90:0001`. The USB product name distinguishes it from Havit. Battery percentage only. [Device report](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1738) · [Hardware test of the protocol](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/pull/4484). The short name and a 17% response were confirmed with the standalone diagnostic. |
 | SteelSeries Prime Mini Wireless | `1038:1848`, cable `1038:184A`, the Prime Wireless's read, also listed by [battery-hub](https://github.com/battery-hub/battery-hub) (as in the original C++ BatteryHub 1.1.3; not tried on hardware here, [#259](../../issues/259)) |
 | iRocks M31R, 8BitDo Ultimate Wireless / Pro 2 (`3106`) | `14A5:C009`; `2DC8:3106`, listed only when it answers (as in the original C++ BatteryHub 1.1.3; not tried on hardware here) |
 | MCHOSE Mix 87-III, Keychron TurboLink 8K and G6 HE 8K | `3837:300D`; receiver `3434:D05A`, cable `3434:D09D` (as in the original C++ BatteryHub 1.1.3; not tried on hardware here) |
@@ -602,6 +638,11 @@ If the slots are hidden, separated, or too narrow for the strip, BatteryHub uses
 | Other headsets | AKG N9 Hybrid `0ECB:20D9`, Alienware AW920H `413C:A515`, AULA A7Pro `38A6:0001`, VGN OMNISOUND `372E:10BB`, MOONDROP GM01 Pro `35D8:0133`, Poly BT600 `047F:02EE` / `047F:02F7`, DARKRIM SHADOW `3654:6901` (as read by the original C++ BatteryHub 1.1.1; not tried on hardware here) |
 | Other mice | Cooler Master MM712 / MM731 (`2516:01B7`, `2516:0169`, `2516:0167`), MSI Versa 300 Elite / Clutch GM31 (`0DB0:9E22`, `0DB0:0D3C` / `0DB0:0D3B`), Finalmouse (`361D:0100` / `361D:0300` / `361D:0301`), CROCIRIS X7 (`36F9:AA20`), Press Play ICARUS V2 (`7768:6434`), RK MG6 Pro (`2E3C:00A5` / `00A6` / `00E5` / `00E6`), Scyrox V12M (`395A:0006`), Zebronics (`3554:FC0A`), Xtrfy M4 (`25A7:FA99`), Sharkoon SGM50W (`260D:1125`), Redragon M999 (`320F:226F`), DAREU A980 Pro (`260D:1131` / `1148`), VAXEE ZYGEN cable (`3057:1011`), Keychron Link-KM mouse (`3434:D029`), WLMouse Beast G (`36A7:A860` / `A861`) (as read by the original C++ BatteryHub 1.1.1; not tried on hardware here) |
 | Keyboards, controllers, microphones | CHERRY MX 3.0S (`046A:00EA` / `00E3`), AJAZZ AK992 (`320F:50C3`), BEITONG KP20 / KP40D (`20BC:5128` / `515C`), Flydigi Apex 5 (`37D7:2501`), Switch Pro-compatible pads (`057E:2009`), MAONO PD200W (`352F:040E`) (as read by the original C++ BatteryHub 1.1.1; not tried on hardware here) |
+| QwertyKey QKM1 | On its 2.4 GHz receiver `248A:FF41`; tested on hardware by its contributor ([#1337](../../pull/1337)) |
+| Mice added on request | Xiaomi Mi Mouse 4 Pro `2717:50FC`, HUAWEI CD28 / CD28S `12D1:10DD` / `12D1:10DB`, VGN Dragonfly F1 V2 SE+ `391D:1A2E`, IPI WU `372E:10F9` (cable `372E:10F8`), LEOBOG GM3 and others on `258A:0138`, EWEADN G2 `1D57:A001`, LINGBAO M1 Pro `088D:052F`, Turtle Beach Burst II Air `10F5:5004`, Darmoshark M3 V2 and Motospeed X6 `0BDA:FFE0`, Darmoshark AIR28 / M5 V2 `1915:0801`, M3 Ultra `1915:0805`, Machenike L8 Pro `248A:FFE2`, ARDOR GAMING Fury Plus `248A:FF43`, MSI VERSA 300 `0DB0:CBE2`, Bloody R36 `1956:3001`, ENDORFY LIX Plus Onyx `3299:006C`, ENDORFY LIV Plus `3738:00AE`, Studio Pro WHG03P `292B:F112`, Glorious Model O 2 `093A:822D`, Model D PRO `258A:2029`, HyperX Pulsefire Haste 2 Pro `03F0:0CBD`, Logitech PRO X3 SUPERSTRIKE on its cable `046D:C0A9`, AULA Kunlun L5 `38A6:2F1A`, Corsair Katar Pro `1B1C:1B94`, AJAZZ AJ139 MAX `3554:F545`, AJAZZ NearLink mice `7768:642E` / `6425` / `6426`, Dark Project Nexus Ultra `3554:FB07`, ATK A9 Pro Max 3.0 NK `373B:11DC`, "2.4G Mouse" dongle `32C2:0066`, Rapoo VT3S Max `24AE:144B` (from owners' captures and the projects named in each driver; most are listed only once the device gives a level, not tried on hardware here) |
+| Keyboards added on request | CHERRY MX 8.2 TMR `046A:012F`, MX 3.0S Pro `046A:0305`, PIXIU98 `046A:01E8`, NuPhy Node100 on its cable `19F5:1036`, EVO75s `19F5:8F17`, ATK Z87 on its cable `373B:1013`, V87 PRO `373B:1186`, A98 Ultra `373B:1244`, V75X Ultra `373B:124B`, RS8 Neo `373B:1255`, ENDORFY Thock V2 75% `3738:00C5`, Corsair K65 PLUS `1B1C:2B07`, Lofree HYZEN67 `388D:0025`, Icefall PRO G375 `379A:0921`, Royal Kludge S98, LEOBOG K98 Pro, Redragon K761 PRO and ARDOR Katana V2 on `258A:0150`, Royal Kludge S85 `258A:0193`, F99 `258A:0218`, MCHOSE X75 V2 `258A:010C`, Royal Axe Y68 / R68 `25A7:2420` (same sources and conditions as the mice above) |
+| Headsets added on request | FIFINE AmpliGame HT6 `3142:00C3`, Lunacy Louder `0D8C:033B`, iKF-V11 Max `0D8C:0334`, picun G2 Pro `0D8C:035A`, DaiLing G3 / G4 `3654:4255`, HECATE G3 Max `35BB:A226`, HECATE G5 Max on its dock `35BB:A228`, Turtle Beach Stealth 500 `10F5:2280`, Atlas Air `10F5:225E`, Razer BlackShark V3 for Xbox `1532:0A58` / `0A51`, SteelSeries Arctis Nova 5X `1038:2264`, Nova 7P Gen 2 `1038:2298`, Corsair HS80 `1B1C:0A73`, HS80 MAX `1B1C:2A0F`, Audeze Maxwell 2 on its cable `3329:4B2A` / `4B2E` (charging shows only on a USB cable to the PC), Yealink BT51 dongle `6993:B204` (same sources and conditions as the mice above) |
+| Controllers added on request | ATK Battle Axe `413D:2131` (33 % steps), ZD Ultimate Legend `413D:2204`, GameSir G7 Pro `3537:100A` (same sources and conditions as the mice above) |
 | Sony Bluetooth headphones and earbuds | The level (earbuds: left, right and case) over Sony's own serial service, only asked for the battery (protocol from Gadgetbridge; the WH-1000XM5's request checked on hardware in PR #868 by GooDAnDReaDY; earbuds on the second protocol (WF-1000XM5) asked `22 01` / `22 09` and `22 02` / `22 0A` for left, right and case, layout from [SonyHeadphonesClient](https://github.com/mos9527/SonyHeadphonesClient)'s libmdr, MIT, checked on a WF-1000XM5; otherwise as read by the original C++ BatteryHub 1.1.1; not tried on hardware here). This, Anker Soundcore, Galaxy Buds, Nothing / CMF and Moto Buds are read at most every five minutes |
 | Anker Soundcore | Headphones, earbuds and speakers: the level (earbuds: left and right) from Soundcore's own service, or Fast Pair's battery message (frames and scales from [OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30), as read by the original C++ BatteryHub 1.1.1; not tried on hardware here) |
 | Samsung Galaxy Buds | Left, right and case levels from the status the buds send by themselves, nothing is written; close the Galaxy Buds app if nothing shows (protocol from [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient), as read by the original C++ BatteryHub 1.1.1; not tried on hardware here) |
@@ -617,7 +658,7 @@ If the slots are hidden, separated, or too narrow for the strip, BatteryHub uses
 | AQIRYS Polaris | Receiver `25A7:FA0F`, the Redragon (Areson) read (answer documented by [OpenMouse mouse-protocol](https://github.com/OpenMouse-Project/mouse-protocol)); not tried on hardware here |
 | ROG Delta S Wireless | Headset on its dongle `0B05:1A31` (protocol from [riasdelta](https://github.com/mstfemre/riasdelta), MIT); level only; not tried on hardware here |
 | ATK Z87 keyboard | 2.4 GHz dongle `373B:1012` (as measured by [BrimDeck](https://github.com/MoFeng2223/BrimDeck) and [open-battery](https://github.com/wachi35676/open-battery)); not tried on hardware here |
-| Ninjutso Sora V2 8K | 8K receivers `1915:AE8A` / `1915:AE8C`, two read-only feature reports (as in [myfinder-device-battery](https://github.com/wushuai0802/myfinder-device-battery)); not tried on hardware here |
+| Ninjutso Sora V2 8K | 8K receivers `1915:AE8A` / `1915:AE8C`, two read-only feature reports (as in [myfinder-device-battery](https://github.com/wushuai0802/myfinder-device-battery)), or the 1K receiver's status query where those stay silent (tried by an `AE8C` owner); not tried on hardware here |
 | JBL Quantum 520 / 650 / 850 / 950 (and X) | Dongles `0ECB:2125` / `213B` / `2127` / `213E` / `218D` / `21A7` / `219A` and their cables `2126` / `213D` / `2128` / `2140` / `218E` / `21A9` / `219B`: level and charging (from the original C++ BatteryHub, checked there on a Quantum 650); not tried on hardware here |
 
 Device not shown? Use *Request support for a device...* in the right-click menu (see above). More brands from the original project can be added as one file each in `src/drivers/`; pull requests are welcome (the ROCCAT, FNATIC BOLT and HyperX Cloud Flight drivers came from them). Devices can be excluded with `HKCU\Software\WirelessBattery\IgnoreDevices` (`VID:PID` list, the same setting as the original).
@@ -630,7 +671,34 @@ Devices that were requested but cannot be supported for now, and why. Most of th
 
 | Device | VID:PID | Why | Issue |
 |---|---|---|---|
-| VGN Dragonfly F1 V2 SE+ on `391D:1A2E` | `391D:1A2E` | Not the receiver BatteryHub reads for this mouse (`391D:1A32`), and no documented battery read found for it | — |
+| 8BitDo Retro R8 mouse | `2DC8:5206` | The receiver does not pass the battery on; it works over Bluetooth | — |
+| 8BitDo Ultimate 2 Bluetooth | `2DC8:600F` | 8BitDo's own software reads no battery on this connection | — |
+| 8BitDo Ultimate 3C+ while charging | `2DC8:2066` | No documented battery read for this mode; commands are not guessed | — |
+| ROCCAT Elo 7.1 Air | `1E7D:3A37` | Only its lights and sleep timer are documented, no battery read; commands are not guessed | — |
+| Creative Zen Hybrid Pro | `041E:3291` | No documented battery read; commands are not guessed | — |
+| Acer OHR303 | `0471:6602` | No documented battery read; commands are not guessed | — |
+| Acer OHR401, Press Play Polaris | `4C4A:4455` | Shared headset dongle with no documented battery read; commands are not guessed | — |
+| Flydigi Direwolf 4, Apex 4 | `04B4:2412` | The pad takes Flydigi's documented battery question and does not reply | [#1299](../../issues/1299) |
+| Flydigi Dune Fox | `04B5:2415` | No documented battery read for this receiver; commands are not guessed | — |
+| Flydigi Vader 5S Pro | `37D7:2815` | An Xbox-licensed pad: Windows sees only an Xbox interface with no HID channel to ask | [#1311](../../issues/1311) |
+| LEADJOY Tianjian Pro | `4131:3519` | No documented battery read; commands are not guessed | — |
+| Dell KM3322W | `04CA:00BD` | No documented battery read; commands are not guessed | — |
+| Varmilo Minilo VXT67 | `062A:38C2` | No documented battery read; commands are not guessed | — |
+| Varmilo Minilo75 | `19F5:3247` | The keyboard's stock firmware gives no level over the receiver | — |
+| Bloody GR230 | `0BDA:875B` | No documented battery read for this headset dongle; commands are not guessed | — |
+| CHERRY XTRFY H3W | `0BDA:8780` | No documented battery read for this headset dongle; commands are not guessed | — |
+| Genesis Toron 706 | `0BDA:87C7` | No documented battery read for this headset dongle; commands are not guessed | — |
+| Edifier HECATE G4 S | `2D99:E023` | No documented battery read for this headset dongle; commands are not guessed | [#1324](../../issues/1324) |
+| ARDOR GAMING Vault, Blackout | `0C76:161F` | The dongle has only audio and media keys, no vendor channel | — |
+| KRUX Clapz Black | `0CE3:271E` | The dongle sends only volume / mute keys; the command its app uses is not known | — |
+| ENDORFY Viro Infra | `3738:00A9` | The dongle sends only volume / mute keys; the command its app uses is not known | — |
+| BOGASING S8 Pro Max | `10D6:B009` | An Actions-chip dongle without a documented battery query; commands are not guessed | — |
+| Urzus Invader | `3654:4155` | No documented battery read; commands are not guessed | — |
+| ROSE FIRST ANGEL | `38FF:0001` | No documented battery read; commands are not guessed | — |
+| Misiom Scorpio | `3206:7015` | Its level is only reachable through Misiom's own audio driver, not over HID | [#1301](../../issues/1301) |
+| Rapoo keyboard and mouse | `24AE:1877` | No documented battery read; commands are not guessed | — |
+| MCHOSE S9 PRO | `291D:385D` | Does not answer the read of the other MCHOSE headsets; a capture of M HUB is needed | — |
+| ARDOR GAMING Fury V2 on its cable | `1EA7:FA17` | No documented read on the cable (the receiver is supported) | [#1302](../../issues/1302) |
 | J.ZAO N990 keyboard | `362D:D103` | No documented battery read for this receiver; commands are not guessed | [#928](../../issues/928) |
 | DP-HS-1004 headset | `0BDA:87CC` | No documented battery read for this dongle; commands are not guessed | — |
 | Rapoo VT350 | `24AE:4133` | No documented read, and the receiver sends nothing by itself | [#930](../../issues/930) |
@@ -653,8 +721,6 @@ Devices that were requested but cannot be supported for now, and why. Most of th
 | Royal Kludge RK96 (2.4G Wireless Receiver) | `25A7:FA70` | No documented protocol for this receiver (the RK MG6 Pro driver is for `2E3C` ids). Over Bluetooth it works when Windows shows the level. | [#137](../../issues/137), [#562](../../issues/562), [#599](../../issues/599) |
 | Unbranded "2.4G Wireless Receiver" mice | `260D:1026`, `3151:3020` | No documented protocol | [#14](../../issues/14), [#16](../../issues/16) |
 | Mice and keyboards on the "BY" receiver that do not answer the AULA read (e.g. AULA F65, some F75) | `3554:FA09` | The AULA / MCHOSE read is documented for this receiver, but these devices don't answer it; the K673 PRO variant documented above uses a separate notification protocol, not the 0x4A read | [#17](../../issues/17), [#357](../../issues/357), [#459](../../issues/459), [#462](../../issues/462), [#529](../../issues/529), [#533](../../issues/533), [#554](../../issues/554), [#566](../../issues/566), [#594](../../issues/594), [#873](../../issues/873) |
-| Sinowealth "Gaming Keyboard" | `258A:010C` | No documented protocol | [#19](../../issues/19) |
-| Bloody R36 Ultra | `1956:3001` | The documented Bloody protocol does not answer on this mouse | [#24](../../issues/24) |
 | ThinkPad X1 Presenter Mouse, ProtoArc EM11 NL (Bluetooth) | Bluetooth | Windows reports no battery level for them over Bluetooth; their 2.4 GHz receivers are not identified yet | [#49](../../issues/49), [#50](../../issues/50) |
 | Glorious GHS Wireless InfinitePlay headset | `3794:D005` | No documented battery protocol for its dongle | [#54](../../issues/54) |
 | Keychron Q6 HE (and other Keychron QMK keyboards on the cable) | `3434:0B60` | Keychron's stock firmware reports the battery only over Bluetooth (works there) | [#59](../../issues/59) |
@@ -674,7 +740,6 @@ Devices that were requested but cannot be supported for now, and why. Most of th
 | Bloody R72 Pro | — | No documented protocol; the documented Bloody protocol is for other models | [#211](../../issues/211) |
 | HyperX Pulsefire Haste 2 S | `03F0:0BB8` | No documented battery protocol for this mouse | [#201](../../issues/201) |
 | K68 keyboard (Ziyoulang) | `1EA7:0002` | No documented protocol | [#196](../../issues/196) |
-| Royal Kludge S98-ES | `258A:0150` | No documented protocol for this receiver. Over Bluetooth it works when Windows shows the level. | [#195](../../issues/195), [#433](../../issues/433), [#461](../../issues/461) |
 | HATOR Rockfall 3 Wireless | `379A:0300` | No documented battery read for this keyboard's dongle; commands are not guessed. Over Bluetooth it works when Windows shows the level. | [#221](../../issues/221) |
 | HELLYBERRY HM47 | `379A:A202` | No documented protocol for this `379A` receiver; commands are not guessed | [#220](../../issues/220) |
 | Corsair K63 Wireless | `1B1C:1B50` | No documented battery protocol for this keyboard's receiver; commands are not guessed | [#163](../../issues/163), [#419](../../issues/419) |
@@ -692,18 +757,16 @@ Devices that were requested but cannot be supported for now, and why. Most of th
 | H2015 Pro headset | `3206:0871` | No documented battery query for its dongle; commands are not guessed | [#242](../../issues/242), [#561](../../issues/561), [#563](../../issues/563) |
 | ATK Phantom ("Wireless mouse 8k dongle-M1") | `373B:12F5` | Its read (the BITMOUSE one of the `373B:1216` NANO dongle) is listed for it elsewhere but not confirmed on hardware; commands are not guessed | [#358](../../issues/358) |
 | RAINY 75 PRO keyboard | `320F:5088` | Same receiver as the Evision keyboards BatteryHub reads, but the RAINY 75 PRO is not among the models whose read is documented; commands are not guessed | [#253](../../issues/253) |
-| AJAZZ AK966 | `320F:5088`, `320F:5055` | Same receiver and cable ids as the Evision keyboards BatteryHub reads, but the AK966 is not among the models whose read is documented; commands are not guessed | [#450](../../issues/450), [#451](../../issues/451) |
 | HyeKu mouse receiver | `276D:1101` | No documented protocol | [#256](../../issues/256) |
 | "2.4G Receiver" mouse | `25A7:FA61` | No documented protocol (not one of the documented Areson / Redragon `25A7` ids) | [#260](../../issues/260), [#591](../../issues/591) |
 | L30 PRO headset (C-Media dongle) | `0D8C:0370` | No documented battery query for this dongle; commands are not guessed | [#263](../../issues/263), [#502](../../issues/502) |
-| "2.4G Mouse" (Telink receiver) | `248A:FF43` | Not among the documented Telink ids (Darmoshark `FF30` / `FF31`); commands are not guessed | [#266](../../issues/266) |
 | MCHOSE G7 Max | `41E4:1001` | This receiver lacks the vendor collection the MCHOSE read uses (FF01); its own channel is not documented | [#269](../../issues/269) |
 | Ulu Games Reload | `3554:FB35` | Not among the documented CompX ids (Pulsar, VXE, ATK); commands are not guessed | [#274](../../issues/274) |
 | iKF V11 Pro headset | `0E6A:0110` | The dongle has only a media-keys collection, no vendor channel | [#278](../../issues/278) |
 | Genius wireless mouse | `0458:0189` | No documented protocol | [#281](../../issues/281) |
 | Keychron B1 Pro (Keychron receiver) | `3434:D027` | Not among the documented Keychron receiver ids, and Keychron's stock keyboard firmware reports the battery over Bluetooth only (works there) | [#286](../../issues/286) |
 | Fantech Kanata WG9 | `32C2:001A` | No documented protocol | [#288](../../issues/288), [#574](../../issues/574) |
-| 2.4G receivers on `32C2` | `32C2:0018`, `32C2:0066` | No documented battery protocol; commands are not guessed | [#579](../../issues/579), [#585](../../issues/585), [#610](../../issues/610) |
+| 2.4G receivers on `32C2` | `32C2:0018` | No documented battery protocol; commands are not guessed | [#579](../../issues/579), [#585](../../issues/585), [#610](../../issues/610) |
 | 8BitDo Ultimate Wireless (X-input dongle) | `2DC8:3106` | The dongle shows Windows a wired Xbox pad, which reports no level | [#291](../../issues/291) |
 | Xbox 360-style controller (Zeroplus dongle) | `0C12:1F12` | The dongle shows Windows a wired Xbox pad, which reports no level | [#296](../../issues/296) |
 | G03 Ultra 8K | `363C:FF9E` | No documented protocol | [#302](../../issues/302) |
@@ -718,7 +781,6 @@ Devices that were requested but cannot be supported for now, and why. Most of th
 | AJAZZ AK820 Pro units whose 2.4 GHz dongle reports level 0 | `0C45:FDFD` | The documented read is answered with an empty level; in a USB capture the maker's own software asks the same and gets 0 too, so there is no level to show | [#751](../../issues/751), [#774](../../issues/774), [#882](../../issues/882), [#883](../../issues/883) |
 | Pulsar X2A eS | `484D:1002` | No documented battery read for this receiver | Discord |
 | Anker Soundcore VR P10 (2.4 GHz dongle) | `291A:385D` | The dongle shows only volume keys and an undocumented feature report; no known battery read | Discord |
-| DaiLingG4 headset | `3654:4255` | No documented battery read; the maker's web driver asks only its other dongle | Discord |
 | LingBao M9 PRO Max (not on the "AULA-8K Dongle") | `320F:22A0` | The receiver shares AULA's id but is another product; no documented read for it | [#775](../../issues/775) |
 | HATOR Phoenix 2 | `379A:6303` | No documented protocol for HATOR's `379A` receivers; commands are not guessed | [#351](../../issues/351) |
 | H838 headset (Weltrend dongle) | `040B:0802` | Like the `040B:0897` dongles: only volume / mute keys, and the command the headset's app uses is not known | [#352](../../issues/352) |
@@ -736,7 +798,6 @@ Devices that were requested but cannot be supported for now, and why. Most of th
 | ME5 1K Receiver | `3554:F5B9` | Not among the documented CompX ids; commands are not guessed | [#423](../../issues/423) |
 | EWEADN Z7 | `3554:F515` | Not among the documented CompX ids; commands are not guessed | [#548](../../issues/548) |
 | AULA F75Max | `0C45:800A` | No documented protocol for this SONiX id; commands are not guessed | [#416](../../issues/416) |
-| NK mouse 8K NANO dongle | `373B:11DC` | No documented CompX battery protocol for this receiver (`373B:11FE` is supported); commands are not guessed | [#417](../../issues/417) |
 | MAD68 HE V2 | `373B:1125` | No documented battery protocol; commands are not guessed | [#469](../../issues/469) |
 | Redragon ARROW PRO H858 headset | — | No device id or documented battery protocol yet | [#426](../../issues/426) |
 | TMKB-M1 | `32C2:0025` | No documented battery protocol; commands are not guessed | [#431](../../issues/431) |
@@ -768,7 +829,6 @@ Devices that were requested but cannot be supported for now, and why. Most of th
 | HAVİT LİFE NC02H | Bluetooth only | No vendor dongle to read; BatteryHub shows the level only when Windows does in *Settings → Bluetooth & devices* | [#606](../../issues/606) |
 | Epomaker G84 on the "Wireless 2.4G Dongle" | `36B0:3002` | Some keyboards on this dongle (also #406, and a Cidoo QK61 V2 reported on Discord, which also sent nothing by itself in a 15 s recording) answer neither of the two documented reads; confirmed on a G84 in 2.4G mode with Epomaker's app closed | [#590](../../issues/590) |
 | AJAZZ (NACODEX) NJ08 Ultra | `A8A5:2178` | No documented battery read for this id; commands are not guessed | [#1127](../../issues/1127) |
-| picun G2 Pro headset | `0D8C:035A` | No documented battery read for this id; commands are not guessed | [#1115](../../issues/1115) |
 | Edifier HECATE GX03 Ultra headset | `35BB:A217` | No documented battery read for this id; commands are not guessed | [#1116](../../issues/1116) |
 | 8BitDo Retro 18 numpad | `2DC8:5204` | No documented battery read for this id; commands are not guessed | [#1105](../../issues/1105) |
 | SteelSeries Arctis Nova 4X | `1038:12F6` | No documented battery read for this id; commands are not guessed | [#1104](../../issues/1104) |
@@ -784,13 +844,13 @@ Devices that were requested but cannot be supported for now, and why. Most of th
 
 ## Building from source
 
-Requirements: Rust 1.99 or newer (stable, MSVC toolchain; the crates use the 2024 edition) and Visual Studio Build Tools with the Windows SDK (`rc.exe` embeds the icon). The ARM64 setup needs `rustup target add aarch64-pc-windows-msvc` and the Visual Studio component *MSVC ARM64/ARM64EC build tools* are needed too.
+Requirements: Rust 1.99 or newer (stable, MSVC toolchain; the crates use the 2024 edition) and Visual Studio Build Tools with the Windows SDK (`rc.exe` embeds the icon). The ARM64 setup also needs `rustup target add aarch64-pc-windows-msvc` and the Visual Studio component *MSVC ARM64/ARM64EC build tools*.
 
 ```powershell
 .\build-release.ps1
 ```
 
-This builds the program and then a setup with that program embedded (`installer/`, `BH_PAYLOAD_DIR`), for x64 and for ARM64 (native `aarch64-pc-windows-msvc`), and writes `release\BatteryHub-Taskbar-Setup-v2.1.1.exe`, `...-v2.1.1-arm64.exe` and `SHA256SUMS.txt`. The version comes from the `VERSION` file (up to four parts, e.g. `1.0.1.1`).
+This builds the official add-ons, the program, which knows the add-ons' checksums, and a setup with that program embedded (`installer/`, `BH_PAYLOAD_DIR`), for x64 and for ARM64 (native `aarch64-pc-windows-msvc`). It writes `release\BatteryHub-Taskbar-Setup-v3.0.exe`, `BatteryHub-ARM64-Setup-v3.0.exe` and `SHA256SUMS.txt`, and the add-ons to `addons\dist\v3.0`. With `-Sign <thumbprint>` everything is signed with that certificate from your Windows certificate store. The version comes from the `VERSION` file (up to four parts, e.g. `1.0.1.1`).
 
 | Path | Contents |
 |---|---|
@@ -798,6 +858,8 @@ This builds the program and then a setup with that program embedded (`installer/
 | `src/bin/taskbar.rs` | The taskbar program |
 | `src/bin/json.rs` | `batteryhub-json`: one-shot JSON output for scripts and other apps |
 | `installer/` | The setup (`src/setup.rs`) |
+| `addons/` | The official add-ons, each a project of its own; `addons/dist/` holds the built files BatteryHub downloads |
+| `docs/ADDONS.md` | How to write an add-on |
 | `res/` | Icon (`make_icon.py` draws it), manifest, resource script, README screenshots |
 | `bench/` | Resource measurement scripts and results |
 | `.github/workflows/ci.yml` | CI: tests and builds on every push |
@@ -816,12 +878,10 @@ The program prints one JSON array and exits. Each device's `measuredAt` is the b
 
 ## Code signing policy
 
-**Releases are not signed yet.** BatteryHub is applying to the SignPath Foundation; from the first signed release on:
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+**Version 3.0 is the first signed release;** 2.9 and older, and test builds, are not signed. From 3.0 on:
 
 - **Committer, reviewer and approver:** [@ferloom](https://github.com/ferloom). Pull requests from anyone else are reviewed before they are merged, and every release is approved for signing by hand.
-- Only files built from this repository by [GitHub Actions](.github/workflows/ci.yml) are signed: the program and its setup.
+- Only files built from this repository are signed: the program, its setup and the official add-ons.
 - Report a problem with a signed file in the [issues](../../issues).
 
 ## Privacy
@@ -832,13 +892,34 @@ It sends nothing about you or your devices, only its own version number. These a
 
 - **Release list for the *Help* menu**: read from GitHub when BatteryHub starts, and again when you open the menu, normally at most once an hour.
 - **Updates and *Other versions...***: the version list, checksums and setups come from GitHub (`api.github.com`, `github.com` and GitHub's download servers). The update check at startup is off until you turn it on. GitHub sees your IP address, as with any download: [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
-- **CPU temperature** (off by default): switching it on installs the [PawnIO](https://pawnio.eu) driver with Microsoft's winget, unless you have it.
+- **CPU temperature** (in the Components add-on, off by default): switching it on installs the [PawnIO](https://pawnio.eu) driver with Microsoft's winget, unless you have it.
+- **Add-ons**: the official ones are downloaded from GitHub when you install them, and once after an update from 2.9 if you had the PC sensors on. With any installed, BatteryHub looks on GitHub for newer ones when it starts (*Update add-ons when BatteryHub starts*). The Music add-on has two switches that go online, both off until you turn them on. *Show song lyrics* sends the title, artist and length to [lrclib.net](https://lrclib.net). *Sharper covers in full screen* sends the title and artist to Apple's iTunes search, only when the player gives a small cover. An unofficial add-on is a program of its own and may use the internet: its page says so if its author declared it.
 - **Links in the menu** (GitHub, Discord, tip page, speed test) open in your browser. A device request is only copied; you post it yourself.
 
 ## Contributors
 
 BatteryHub is not made by one person alone. Thank you to everyone who helped!
 
+- **[@Zhaoyi-ya](https://github.com/Zhaoyi-ya)**: OPPO / OnePlus / realme earbuds (#1280).
+- **[@josete734](https://github.com/josete734)**: Lenovo Legion Go controllers (#1274).
+- **[@Srenko](https://github.com/Srenko)**: IO Graphite 2 Pro Wireless, checked on hardware (#1266).
+- **[@lishuoxyz](https://github.com/lishuoxyz)**: WLMOUSE Beast X 4K detection and charging (#1252).
+- **[@008wudi](https://github.com/008wudi)**: Rainy 75 V2 push mode (#1246).
+- **[@acyzh233](https://github.com/acyzh233)**: MCHOSE K99 (#1243).
+- **[@karanshukla](https://github.com/karanshukla)**: YUNZII and Qwertykeys NEO keyboards shown as keyboards on Bluetooth (#1242).
+- **[@gleisongdb](https://github.com/gleisongdb)**: Havit Houyi M4 Pro X, checked on hardware (#1230).
+- **[@stavrosgiannis](https://github.com/stavrosgiannis)**: why autostart does nothing when set to run as administrator (#1217).
+- **[@syumari](https://github.com/syumari)**: the Japanese translation and fixes for reading, start and the setup (#1210).
+- **[@hotterinc](https://github.com/hotterinc)**: WEIKAV NUT108 (#1281).
+- **[@mmaatteusz](https://github.com/mmaatteusz)**: Redragon K673 PRO (#1282).
+- **[@nynja13](https://github.com/nynja13)**: AQIRYS Polaris Wireless and Genesis Zircon 880 Pro (#1290).
+- **[@regueiroangel](https://github.com/regueiroangel)**: SteelSeries replies and warnings on quarter-step headsets (#1303), sleeping Razer mice keeping their last level (#1310).
+- **[@serge-create](https://github.com/serge-create)**: Attack Shark G3 Pro and its USB cable, checked on hardware (#1320).
+- **[@gjhwssg](https://github.com/gjhwssg)**: IQUNIX F97 (#1322).
+- **[@wuxingx](https://github.com/wuxingx)**: AUSDOM mice (#1328).
+- **[@Lbt777](https://github.com/Lbt777)**: XIBERIA K06S level (#1332).
+- **[@SergiuDavid](https://github.com/SergiuDavid)**: QwertyKey QKM1, tested on hardware (#1337).
+- **[@Junhao43](https://github.com/Junhao43)**: AULA SC580SE polling (#1351).
 - **[@dll-ops](https://github.com/dll-ops)**: ATK 8K receiver `373B:111A`, protocol verified on hardware (#1041).
 - **[@MengQingSSSS](https://github.com/MengQingSSSS)**: Rapoo VT3S V2, checked on hardware (#1037), and its false sleep state (#1130), device display options and defaults for new devices (#1145), click cards closing when the taskbar auto-hides.
 - **[@yanghuiloong](https://github.com/yanghuiloong)**: CHERRY MX 8.3 on its USB cable, checked on hardware (#1050).
@@ -856,8 +937,8 @@ BatteryHub is not made by one person alone. Thank you to everyone who helped!
 - **[@tanoqirue](https://github.com/tanoqirue)**: DAREU A950GM over 2.4 GHz (#1158).
 - **[@Randsome-Arisa](https://github.com/Randsome-Arisa)**: Rapoo MT760 on its receiver (#1196).
 - **[@another-le](https://github.com/another-le)**: DELL MS420DS level scaling (#1189).
-- **[@Planetes1mal](https://github.com/Planetes1mal)**: EWEADN S9Ultra V2 over USB (#1187).
-- **[@GooDAnDReaDY](https://github.com/GooDAnDReaDY)**: Sony WH-1000XM5 query (#868), network traffic totals and the speed test shortcut (#1119), video memory on the GPU card (#1153).
+- **[@Planetes1mal](https://github.com/Planetes1mal)**: EWEADN S9Ultra V2 over USB (#1187), BlackShark V3 headsets shown offline when the link drops (#1202).
+- **[@GooDAnDReaDY](https://github.com/GooDAnDReaDY)**: Sony WH-1000XM5 query (#868), network traffic totals and the speed test shortcut (#1119), video memory on the GPU card (#1153), Turtle Beach Stealth Pro II beside Swarm II (#1278, #1283), the hover delay (#1276), no longer keeping the PC awake (#1277), Rapoo VT3S Max (#1289), ROG Strix Morph 96 Wireless (#1285).
 - **[@MoDGo3](https://github.com/MoDGo3)**: Mars68 PRO charging on its cable (#887).
 - **[@zhixia11](https://github.com/zhixia11)**: Rapoo VT9 PRO charging (#897), the network speed widget (#1099, #1125), the network speed colour following the icon colour (#1184).
 - **[@ncbachh](https://github.com/ncbachh)**: widgets that move with an auto-hidden taskbar (the idea of #902).
@@ -888,7 +969,7 @@ BatteryHub is not made by one person alone. Thank you to everyone who helped!
 - **[@phfl0327](https://github.com/phfl0327)**: Delux M800, checked on hardware (#1093).
 - **[@3nrgcw](https://github.com/3nrgcw)**: newer MCHOSE receivers left alone while the PC is idle (#1087).
 - **[@LanRenLan](https://github.com/LanRenLan)**: taskbar overlap checks (#1076).
-- **[@fadeinflames](https://github.com/fadeinflames)**: monitor selection (#944, #961), history, taskbar, alert and installer fixes (#1101), LEOBOG GM5 SE and LAMZU Aurora (#1103).
+- **[@fadeinflames](https://github.com/fadeinflames)**: monitor selection (#944, #961), history, taskbar, alert and installer fixes (#1101), LEOBOG GM5 SE and LAMZU Aurora (#1103), Turtle Beach Stealth Pro II (#1218).
 - **[@hrdcoreee](https://github.com/hrdcoreee)**: MADLIONS MAD G (#1122).
 - **[@2965972825a-dotcom](https://github.com/2965972825a-dotcom)**: BIGBIG WON / Black Shark controllers (#1109).
 - **[@Denofix](https://github.com/Denofix)**: measurement time in batteryhub-json (#1113).
@@ -937,4 +1018,4 @@ Want to be on this list? [Request a device](../../issues), test a new version, s
 
 ## License
 
-GPL-3.0-or-later, the same as the original project. See [LICENSE](LICENSE). The PawnIO modules in [assets/pawnio](assets/pawnio) are namazso's, LGPL-2.1-or-later.
+GPL-3.0-or-later, the same as the original project. See [LICENSE](LICENSE). The PawnIO modules in [addons/components/pawnio](addons/components/pawnio) are namazso's, LGPL-2.1-or-later.
