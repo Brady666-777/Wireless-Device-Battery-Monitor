@@ -122,7 +122,7 @@ fn check(hwnd: HWND, update: Option<&'static str>) {
         let done = update.map_or(Ok(()), addons::update_one).and_then(|_| addons::check_updates());
         *found() = Some(done);
         unsafe {
-            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(HWND(window as *mut _)), None, false);
+            let _ = PostMessageW(Some(HWND(window as *mut _)), WM_DASH_REDRAW, WPARAM(0), LPARAM(0));
         }
     });
 }

@@ -114,6 +114,9 @@ pub const WM_DASH_SOUND_DONE: u32 = WM_APP + 45;
 const WM_DASH_SOUND_SEEN: u32 = WM_APP + 46;
 /// A standalone window read the charge (percent in wparam, charging in lparam).
 const WM_DASH_SOUND_CHARGE: u32 = WM_APP + 47;
+/// From a thread of this window's: what it fetched is there. InvalidateRect alone would only put the
+/// last picture on screen again.
+const WM_DASH_REDRAW: u32 = WM_APP + 48;
 const COPY_STATUSES: usize = 1;
 /// To the taskbar program: delete the measurements of the device whose key is the data.
 pub const COPY_RESET: usize = 2;
@@ -3970,6 +3973,10 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 }
                 LRESULT(0)
             }
+            WM_DASH_REDRAW => {
+                with(|d| d.invalidate());
+                LRESULT(0)
+            }
             WM_DASH_LOOK => {
                 with(|d| d.show_look(crate::settings::dashboard_look(SETTINGS_KEY)));
                 move_window(hwnd);
@@ -6005,6 +6012,19 @@ mod tests {
         d.mouse_tab_for_profile(&mut b, 20, 10, 680, stock);
         assert!((0..3).all(|offset| d.hits.rect_of(ID_LIFT_OFF + offset).is_some()));
         assert!(d.hits.rect_of(ID_LIFT_HEIGHT).is_none());
+    }
+
+    #[test]
+    fn what_a_thread_fetched_is_drawn_and_not_the_last_picture_again() {
+        let mut d = Dash::new(HWND::default(), DeviceStatus::default(), String::new(), Theme::dark(), 1.0, BATTERY_TAB);
+        d.dirty = false;
+        DASH.with(|w| *w.borrow_mut() = Some(d));
+        wndproc(HWND::default(), WM_DASH_REDRAW, WPARAM(0), LPARAM(0));
+        let drawn = DASH.with(|w| w.borrow_mut().take()).unwrap().dirty;
+        assert!(drawn);
+        for page in [include_str!("addons_page.rs"), include_str!("preferences.rs")] {
+            assert!(page.contains("WM_DASH_REDRAW") && !page.contains("InvalidateRect("));
+        }
     }
 
     #[test]

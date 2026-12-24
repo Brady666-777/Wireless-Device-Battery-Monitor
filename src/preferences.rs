@@ -218,7 +218,7 @@ fn contributors(hwnd: HWND) -> Vec<String> {
             if !found.is_empty() {
                 *NAMES.lock().unwrap_or_else(|e| e.into_inner()) = Some(found);
                 unsafe {
-                    let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(HWND(window as *mut _)), None, false);
+                    let _ = PostMessageW(Some(HWND(window as *mut _)), WM_DASH_REDRAW, WPARAM(0), LPARAM(0));
                 }
             }
         });
