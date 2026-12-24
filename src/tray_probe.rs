@@ -22,14 +22,67 @@ use windows::Win32::UI::Accessibility::{
     AutomationElementMode_None, CUIAutomation, IUIAutomation, IUIAutomationElement, TreeScope_Descendants, UIA_AutomationIdPropertyId,
     UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_IsOffscreenPropertyId, UIA_NamePropertyId, UIA_PROPERTY_ID, UIA_ProcessIdPropertyId,
 };
-use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, FindWindowExW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, PostMessageW};
+use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, FindWindowExW, FindWindowW, GWL_EXSTYLE, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WS_EX_LAYOUTRTL};
 
 const REFRESH: Duration = Duration::from_secs(60);
+/// The same after a check that did not tell.
+const RETRY: Duration = Duration::from_secs(5);
 /// A first answer normally takes well under a second; after this, give up waiting for it.
 const FIRST_WAIT: Duration = Duration::from_secs(2);
 const TRAY_ID: &str = "SystemTrayIcon";
 /// A couple of pixels of slack for rounded UI Automation rectangles.
 const EDGE_TOLERANCE: i32 = 2;
+
+/// Whether `bar` runs from right to left (Arabic, Hebrew Windows): its clock is at the left end. A
+/// taskbar of another monitor is as the main one; before Explorer has laid the notification area
+/// out, its window's layout tells. Every place worked out asks many times over: looked at once in a
+/// placement tick.
+pub fn mirrored(bar: HWND) -> bool {
+    thread_local!(static SEEN: std::cell::RefCell<HashMap<isize, (Instant, bool)>> = Default::default());
+    let id = bar.0 as isize;
+    if let Some(known) = SEEN.with_borrow(|s| s.get(&id).filter(|k| k.0.elapsed() < Duration::from_millis(900)).map(|k| k.1)) {
+        return known;
+    }
+    let now = clock_at_the_left(bar);
+    SEEN.with_borrow_mut(|s| {
+        s.retain(|_, k| k.0.elapsed().as_secs() < 60);
+        s.insert(id, (Instant::now(), now));
+    });
+    now
+}
+
+fn clock_at_the_left(bar: HWND) -> bool {
+    unsafe {
+        let mut on = bar;
+        let tray = FindWindowExW(Some(on), None, w!("TrayNotifyWnd"), None).or_else(|e| {
+            on = FindWindowW(w!("Shell_TrayWnd"), None).map_err(|_| e)?;
+            FindWindowExW(Some(on), None, w!("TrayNotifyWnd"), None)
+        });
+        let (mut b, mut t) = (RECT::default(), RECT::default());
+        if GetWindowRect(on, &mut b).is_err() || b.right - b.left <= b.bottom - b.top {
+            return false;
+        }
+        match tray {
+            Ok(tray) if GetWindowRect(tray, &mut t).is_ok() && t.right > t.left => t.left - b.left < b.right - t.right,
+            _ => GetWindowLongW(bar, GWL_EXSTYLE) as u32 & WS_EX_LAYOUTRTL.0 != 0,
+        }
+    }
+}
+
+/// The screen rectangle `r` as `bar` counts: from the end Start is at to the clock. The same one
+/// unless the taskbar is `mirrored`; twice is the real one again.
+pub fn flipped(bar: HWND, r: RECT) -> RECT {
+    if !mirrored(bar) {
+        return r;
+    }
+    let mut b = RECT::default();
+    let _ = unsafe { GetWindowRect(bar, &mut b) };
+    flip(b, r)
+}
+
+fn flip(bar: RECT, r: RECT) -> RECT {
+    RECT { left: bar.left + bar.right - r.right, right: bar.left + bar.right - r.left, ..r }
+}
 
 /// Leftmost (topmost on a vertical taskbar) *visible* `SystemTrayIcon` rectangle that actually lies
 /// on `bar`. Windows 11 can expose collapsed or off-screen tray icons with rectangles far from the
@@ -56,6 +109,13 @@ fn best_tray_edge(rects: &[(RECT, bool)], bar: RECT, vertical: bool) -> Option<i
         .min()
 }
 
+/// What is known after a check found `from_right`: one that failed (Explorer was busy) keeps the edge
+/// known before, or the widgets of that taskbar would jump to an estimate or find no room.
+fn answered(old: Option<&Entry>, bar: (i32, i32, i32, i32), from_right: Option<i32>) -> Entry {
+    let before = old.filter(|e| e.bar == bar).and_then(|e| e.from_right);
+    Entry { bar, from_right: from_right.or(before), at: Instant::now(), dirty: false, failed: from_right.is_none() }
+}
+
 /// Where a taskbar's notification area begins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayEdge {
@@ -74,6 +134,8 @@ struct Entry {
     at: Instant,
     /// Check again at the next call (the answer is kept until then).
     dirty: bool,
+    /// The last check did not tell: the next one comes sooner.
+    failed: bool,
 }
 
 #[derive(Default)]
@@ -103,7 +165,7 @@ pub fn tray_left(bar: HWND, bar_rect: RECT, notify: HWND, msg: u32) -> TrayEdge 
         let mut g = CACHE.lock().unwrap_or_else(|e| e.into_inner());
         let c = g.get_or_insert_with(Cache::default);
         match c.known.get(&key) {
-            Some(e) => (e.from_right.map_or(TrayEdge::Unknown, |d| TrayEdge::Known(hi - d)), e.dirty || e.bar != r || e.at.elapsed() >= REFRESH),
+            Some(e) => (e.from_right.map_or(TrayEdge::Unknown, |d| TrayEdge::Known(hi - d)), e.dirty || e.bar != r || e.at.elapsed() >= if e.failed { RETRY } else { REFRESH }),
             None => {
                 let since = *c.asked.entry(key).or_insert_with(Instant::now);
                 (if since.elapsed() < FIRST_WAIT { TrayEdge::Pending } else { TrayEdge::Unknown }, true)
@@ -117,7 +179,8 @@ pub fn tray_left(bar: HWND, bar_rect: RECT, notify: HWND, msg: u32) -> TrayEdge 
             {
                 let mut g = CACHE.lock().unwrap_or_else(|e| e.into_inner());
                 let c = g.get_or_insert_with(Cache::default);
-                c.known.insert(key, Entry { bar: r, from_right, at: Instant::now(), dirty: false });
+                let entry = answered(c.known.get(&key), r, from_right);
+                c.known.insert(key, entry);
                 c.known.retain(|_, e| e.at.elapsed() < REFRESH * 4);
                 c.asked.remove(&key);
             }
@@ -178,6 +241,13 @@ unsafe fn taskbar_elements(uia: &IUIAutomation, bar: HWND, props: &[UIA_PROPERTY
     }
 }
 
+/// A window of another running BatteryHub: no obstacle, as in `probe_items`.
+fn another_batteryhubs(h: HWND) -> bool {
+    let mut class = [0u16; 16];
+    let n = unsafe { windows::Win32::UI::WindowsAndMessaging::GetClassNameW(h, &mut class) }.max(0) as usize;
+    String::from_utf16_lossy(&class[..n]).starts_with("BatteryHub")
+}
+
 /// Screen rectangles of other programs' windows anywhere inside the taskbar `bar` (meters and other
 /// widgets): the island's elements don't include them.
 fn foreign_windows(bar: HWND) -> Vec<RECT> {
@@ -187,7 +257,7 @@ fn foreign_windows(bar: HWND) -> Vec<RECT> {
             let mut process = 0;
             GetWindowThreadProcessId(h, Some(&mut process));
             let mut r = RECT::default();
-            if process != *taskbar_process && process != std::process::id() && IsWindowVisible(h).as_bool() && GetWindowRect(h, &mut r).is_ok() {
+            if process != *taskbar_process && process != std::process::id() && IsWindowVisible(h).as_bool() && GetWindowRect(h, &mut r).is_ok() && !another_batteryhubs(h) {
                 out.push(r);
             }
             true.into()
@@ -203,18 +273,20 @@ fn foreign_windows(bar: HWND) -> Vec<RECT> {
 
 /// Leftmost (topmost when `vertical`) `SystemTrayIcon` element under the taskbar window `bar`.
 fn probe(bar: isize, bar_rect: RECT, vertical: bool) -> Option<i32> {
+    let mirrored = mirrored(HWND(bar as *mut _));
     unsafe {
         let init = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
         let found = (|| -> windows::core::Result<Option<i32>> {
             let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
             let (all, _) = taskbar_elements(&uia, HWND(bar as *mut _), &[UIA_AutomationIdPropertyId, UIA_IsOffscreenPropertyId, UIA_BoundingRectanglePropertyId])?;
             let mut rects = Vec::new();
+            let seen = |r: RECT| if mirrored { flip(bar_rect, r) } else { r };
             for e in all {
                 if e.CachedAutomationId().map(|s| s.to_string()).unwrap_or_default() != TRAY_ID {
                     continue;
                 }
                 let offscreen = e.CachedIsOffscreen().map(|v| v.as_bool()).unwrap_or(false);
-                rects.push((e.CachedBoundingRectangle()?, offscreen));
+                rects.push((seen(e.CachedBoundingRectangle()?), offscreen));
             }
             Ok(best_tray_edge(&rects, bar_rect, vertical))
         })();
@@ -502,6 +574,7 @@ pub fn left_chain_end(items: &[(i32, i32)], bar_left: i32, bar_h: i32) -> i32 {
 /// Returns (the items, the notification-area icons, the Windows Widgets button).
 #[allow(clippy::type_complexity)]
 fn probe_items(bar: isize) -> Option<(Vec<(i32, i32, String)>, Vec<(i32, i32)>, Vec<(i32, i32)>)> {
+    let mirrored = mirrored(HWND(bar as *mut _));
     unsafe {
         let init = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
         let found = (|| -> windows::core::Result<(Vec<(i32, i32, String)>, Vec<(i32, i32)>, Vec<(i32, i32)>)> {
@@ -509,6 +582,7 @@ fn probe_items(bar: isize) -> Option<(Vec<(i32, i32, String)>, Vec<(i32, i32)>, 
             let mut rb = RECT::default();
             GetWindowRect(HWND(bar as *mut _), &mut rb)?;
             let width = rb.right - rb.left;
+            let seen = |r: RECT| if mirrored { flip(rb, r) } else { r };
             let mut props = vec![UIA_BoundingRectanglePropertyId, UIA_IsOffscreenPropertyId, UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId, UIA_ProcessIdPropertyId];
             if crate::util::debug_on() {
                 props.push(UIA_NamePropertyId);
@@ -518,7 +592,7 @@ fn probe_items(bar: isize) -> Option<(Vec<(i32, i32, String)>, Vec<(i32, i32)>, 
             let mut tray = Vec::new();
             let mut widgets = Vec::new();
             for e in all {
-                let b = e.CachedBoundingRectangle()?;
+                let b = seen(e.CachedBoundingRectangle()?);
                 if b.right <= b.left || b.bottom <= b.top || (b.right - b.left) * 3 > width {
                     continue;
                 }
@@ -561,7 +635,7 @@ fn probe_items(bar: isize) -> Option<(Vec<(i32, i32, String)>, Vec<(i32, i32)>, 
                 out.push((b.left, b.right, label));
             }
             if island {
-                for b in foreign_windows(HWND(bar as *mut _)) {
+                for b in foreign_windows(HWND(bar as *mut _)).into_iter().map(seen) {
                     if b.right > b.left && b.bottom > b.top && (b.right - b.left) * 3 <= width && b.right > rb.left && b.left < rb.right && b.bottom > rb.top && b.top < rb.bottom {
                         out.push((b.left, b.right, if crate::util::debug_on() { "window//".into() } else { String::new() }));
                     }
@@ -589,6 +663,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_failed_check_keeps_the_known_tray_edge() {
+        let bar = (0, 0, 1080, 48);
+        let good = answered(None, bar, Some(75));
+        let failed = answered(Some(&good), bar, None);
+        assert!(failed.from_right == Some(75) && failed.failed && !good.failed);
+        // Another size of the taskbar: the old answer is no good.
+        assert_eq!(answered(Some(&good), (0, 0, 1920, 48), None).from_right, None);
+    }
+
+    #[test]
     fn pictures_inside_tray_icons_are_not_items() {
         let mut items: Vec<(i32, i32, String)> = [(407, 451), (1115, 1131), (1090, 1130)].map(|(l, r)| (l, r, String::new())).into();
         drop_inside_tray(&mut items, &[(1107, 1139)]);
@@ -606,6 +690,17 @@ mod tests {
         assert_eq!(best_tray_edge(&[clock, visible], bar, false), Some(1800));
         assert_eq!(best_tray_edge(&[collapsed, visible, outside], bar, false), Some(1800));
         assert_eq!(best_tray_edge(&[collapsed, outside], bar, false), None);
+    }
+
+    #[test]
+    fn a_mirrored_taskbar_is_counted_from_start_to_the_clock() {
+        let bar = RECT { left: 100, top: 0, right: 1100, bottom: 48 };
+        let r = |left, right| RECT { left, top: 4, right, bottom: 44 };
+        // The clock at the left end, Start at the right one.
+        assert_eq!(flip(bar, r(100, 250)), r(950, 1100));
+        assert_eq!(flip(bar, r(1056, 1100)), r(100, 144));
+        assert_eq!(flip(bar, flip(bar, r(300, 380))), r(300, 380));
+        assert_eq!(best_tray_edge(&[(flip(bar, r(100, 250)), false), (flip(bar, r(250, 290)), false)], bar, false), Some(910));
     }
 
     #[test]

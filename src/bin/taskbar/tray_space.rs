@@ -34,9 +34,9 @@ impl Reservation {
         }
     }
 
-    fn rect(owner: HWND, slot: usize) -> Option<RECT> {
+    fn rect(owner: HWND, taskbar: HWND, slot: usize) -> Option<RECT> {
         let id = NOTIFYICONIDENTIFIER { cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: owner, uID: FIRST_ID + slot as u32, ..Default::default() };
-        unsafe { Shell_NotifyIconGetRect(&id).ok() }
+        unsafe { Shell_NotifyIconGetRect(&id) }.ok().map(|r| flipped(taskbar, r))
     }
 
     pub fn left(&mut self, owner: HWND, taskbar: HWND, tray: RECT, width: i32) -> Option<i32> {
@@ -58,7 +58,7 @@ impl Reservation {
             return None;
         }
         let left = (|| unsafe {
-            let button = Self::rect(owner, 0)
+            let button = Self::rect(owner, taskbar, 0)
                 .filter(|r| r.left >= tray.left - 1 && r.right <= tray.right && r.top >= tray.top && r.bottom <= tray.bottom && r.right > r.left)
                 .map_or(estimate, |r| r.right - r.left);
             let Some(count) = needed_slots(width, button) else {
@@ -83,7 +83,7 @@ impl Reservation {
             let mut storage = [RECT::default(); COUNT];
             let slots = &mut storage[..count];
             for (i, r) in slots.iter_mut().enumerate() {
-                *r = Self::rect(owner, i)?;
+                *r = Self::rect(owner, taskbar, i)?;
             }
             slots.sort_by_key(|r| r.left);
             let first = slots[0];
@@ -94,7 +94,8 @@ impl Reservation {
                 return None;
             }
             let mut p = POINT { x: first.left + (end - first.left - width) / 2, y: first.top };
-            ScreenToClient(taskbar, &mut p).as_bool().then_some(p.x)
+            to_bar(taskbar, &mut p);
+            Some(p.x)
         })();
         if left.is_some() {
             self.failed_since = None;
