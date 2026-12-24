@@ -220,13 +220,22 @@ fn query_8k(c: &HidColl) -> Option<(i32, bool)> {
     d.get_feature_exact(0x04, SORA_8K_LEN).and_then(|r| parse_8k(&r))
 }
 
+/// An AE8C receiver whose mouse never names its profile answers the 1K receiver's status query (tried by
+/// its owner: 15 % where NinjaForce showed 16 %).
+fn status_8k(c: &HidColl) -> Option<(i32, bool)> {
+    match query(c, false)? {
+        Reading::Level(percent, charging, _) => Some((percent, charging)),
+        Reading::Asleep => None,
+    }
+}
+
 fn poll_sora_8k(ctx: &mut PollContext) {
     for pid in SORA_8K {
         if ctx.is_claimed(VID, pid) {
             continue;
         }
         let colls = ctx.find(VID, pid, |c| c.page() == 0xFFA0 && c.usage() == 0x0001 && c.feat_len() as usize == SORA_8K_LEN);
-        let Some((percent, charging)) = colls.iter().find_map(query_8k) else { continue };
+        let Some((percent, charging)) = colls.iter().find_map(|c| query_8k(c).or_else(|| status_8k(c))) else { continue };
         let s = DeviceStatus {
             key: "ninjutso:1915:ae8a".into(),
             name: "Ninjutso Sora V2 8K".into(),
@@ -280,6 +289,12 @@ pub fn poll(ctx: &mut PollContext) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn status_from_an_8k_receiver() {
+        let r = [5, 0x15, 0, 0, 1, 0, 0, 0, 0, 0x0F, 0, 0, 1];
+        assert_eq!(parse(&r, false), Some(Reading::Level(15, false, false)));
+    }
+
     #[test]
     fn sora_8k_reply_needs_its_checksum() {
         let mut r = [0u8; 74];
