@@ -326,7 +326,10 @@ fn shown_level(level: i32, charging: bool, before: Option<(i32, u64)>) -> (i32, 
     before.map_or((-1, None), |(level, at)| (level, Some(at)))
 }
 
+pub mod g75;
+
 pub fn poll(ctx: &mut PollContext) {
+    g75::discover_usb(ctx);
     for (vid, pid) in RECEIVERS {
         let colls = ctx.find(vid, pid, is_by_collection);
         if !ctx.colls.iter().any(|c| c.vid == vid && c.pid == pid) {
@@ -348,6 +351,10 @@ pub fn poll(ctx: &mut PollContext) {
         if with((vid, pid), |s| s.next_try.is_some_and(|t| Instant::now() < t)) {
             continue;
         }
+        let _guard = if (vid,pid) == g75::HW {
+            let Some(lock) = g75::lock() else { continue };
+            Some(lock)
+        } else { None };
         let found = colls.iter().find_map(|c| {
             let d = HidDev::open(c)?;
             let product = hid::product_string(c);
