@@ -119,11 +119,18 @@ pub fn fnv1a(s: &str) -> u32 {
 
 pub fn reg_get_string(subkey: &str, value: &str) -> Option<String> {
     let mut buf = vec![0u16; 1024];
-    let mut size = (buf.len() * 2) as u32;
-    let r = unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(subkey), &HSTRING::from(value), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut size))
-    };
-    r.is_ok().then(|| from_wide(&buf))
+    loop {
+        let mut size = (buf.len() * 2) as u32;
+        let r = unsafe {
+            RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(subkey), &HSTRING::from(value), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut size))
+        };
+        // A long list (the order of many devices) must not read as empty.
+        if r == windows::Win32::Foundation::ERROR_MORE_DATA && buf.len() < 1 << 20 {
+            buf.resize(buf.len() * 2, 0);
+            continue;
+        }
+        return r.is_ok().then(|| from_wide(&buf));
+    }
 }
 
 pub fn reg_get_dword(subkey: &str, value: &str) -> Option<u32> {
@@ -205,4 +212,49 @@ pub fn replace_file(from: &std::path::Path, to: &std::path::Path) -> std::io::Re
         )
     }
     .map_err(|e| std::io::Error::from_raw_os_error(e.code().0 & 0xFFFF))
+}
+
+/// A monitor's lasting identity: its device interface name (survives reboots, Explorer restarts and
+/// Windows renumbering the displays), else "\\.\DISPLAYn".
+pub fn monitor_id(device: &str) -> String {
+    use windows::Win32::Graphics::Gdi::{DISPLAY_DEVICEW, EnumDisplayDevicesW};
+    unsafe {
+        // An output can list monitors that are no longer attached (a closed laptop panel) before the
+        // active one: take the first that is attached, else the first (#1168).
+        let name = HSTRING::from(device);
+        let mut first = String::new();
+        for index in 0..8 {
+            let mut dd = DISPLAY_DEVICEW { cb: size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
+            if !EnumDisplayDevicesW(&name, index, &mut dd, 1 /* EDD_GET_DEVICE_INTERFACE_NAME */).as_bool() {
+                break;
+            }
+            let id = from_wide(&dd.DeviceID);
+            if id.is_empty() {
+                continue;
+            }
+            if dd.StateFlags.0 & 1 /* DISPLAY_DEVICE_ACTIVE */ != 0 {
+                return id;
+            }
+            if first.is_empty() {
+                first = id;
+            }
+        }
+        if !first.is_empty() {
+            return first;
+        }
+    }
+    device.to_owned()
+}
+
+/// A test copy of the program (`BH_TEST_SETTINGS`: a key under HKEY_CURRENT_USER) sees that key in
+/// place of the user's registry, so it leaves the user's settings alone. Not in what is released.
+#[cfg(debug_assertions)]
+pub fn settings_of_a_test() {
+    use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, RegCreateKeyW, RegOverridePredefKey};
+    let Ok(name) = std::env::var("BH_TEST_SETTINGS") else { return };
+    let mut key = HKEY::default();
+    unsafe {
+        assert!(RegCreateKeyW(HKEY_CURRENT_USER, &windows::core::HSTRING::from(name), &mut key).is_ok());
+        assert!(RegOverridePredefKey(HKEY_CURRENT_USER, Some(key)).is_ok());
+    }
 }
