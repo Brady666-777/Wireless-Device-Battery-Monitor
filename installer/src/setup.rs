@@ -336,6 +336,8 @@ pub fn install(ed: &Edition, payload: &[u8], log: &Log, st: &State, c: &Choices,
     }
     inst::install_file(&exe, payload, log, &|f| progress(0.15 + 0.5 * f, &tr("Installing the program file")))?;
     created.push(format!("program   {}", exe.display()));
+    // Test versions of 3.0 put an add-on here; they are downloads now.
+    let _ = std::fs::remove_dir_all(dir.join("addons"));
 
     progress(0.68, &tr("Registering BatteryHub in Windows Settings"));
     save_info(ed, log, &dir, &mut created);
@@ -489,6 +491,35 @@ fn remove_dir_if_empty(log: &Log, p: &Path, removed: &mut Vec<String>) {
     }
 }
 
+/// The official add-ons with their settings and logs. Add-ons the user wrote or got elsewhere stay.
+fn remove_official_addons(log: &Log, removed: &mut Vec<String>) -> Result<(), String> {
+    let dir = batteryhub::addons::dir();
+    let logs = dir.join(".logs");
+    let entries = |p: &Path| std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+    let mut failed = Vec::new();
+    for o in &batteryhub::addons::OFFICIAL {
+        let folder = dir.join(o.id);
+        match std::fs::remove_dir_all(&folder) {
+            Ok(()) => {
+                log.ok(format!("Deleted {}", folder.display()));
+                removed.push(format!("add-on    {}", folder.display()));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => failed.push(format!("Could not delete {}: {e}", folder.display())),
+        }
+        for file in entries(&logs).iter().filter(|p| p.file_stem().is_some_and(|s| s == o.id)) {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+    // Nobody else's add-on is there: neither is a use for the rest of what BatteryHub kept.
+    if !entries(&dir).iter().any(|p| p.is_dir() && *p != logs) {
+        let _ = std::fs::remove_dir_all(&logs);
+        let _ = std::fs::remove_file(dir.join(".known"));
+    }
+    remove_dir_if_empty(log, &dir, removed);
+    if failed.is_empty() { Ok(()) } else { Err(failed.join("\n")) }
+}
+
 /// Name of the setup copy in %TEMP% after it uninstalled itself (a fixed name: there is never more
 /// than one).
 const UNINSTALLED_COPY: &str = "BatteryHub-Setup-uninstalled.exe";
@@ -593,14 +624,16 @@ pub fn uninstall(ed: &Edition, log: &Log, st: &State, purge: bool, progress: Pro
     }
     remove_dir_if_empty(log, &Edition::start_menu_folder(), &mut removed);
 
-    // The processor temperature's helper and driver need administrator rights to go.
-    if !cfg!(test) && ed.settings_key == inst::TASKBAR.settings_key && batteryhub::cpuhelper::installed() {
-        progress(0.45, &tr("Removing the processor temperature helper"));
-        if batteryhub::cpuhelper::run_elevated(&batteryhub::cpuhelper::helper_exe(), batteryhub::cpuhelper::REMOVE_ARG) == Some(0) {
-            log.ok("Removed the processor temperature helper and its driver");
-            removed.push(format!("helper    {}", batteryhub::cpuhelper::helper_exe().display()));
-        } else {
-            errors.push(tr("The processor temperature helper or its driver could not be removed."));
+    // What an add-on installed with administrator rights needs them to go.
+    if !cfg!(test) && ed.settings_key == inst::TASKBAR.settings_key {
+        for id in batteryhub::addons::admin::left() {
+            progress(0.45, &tr("Removing what the add-ons installed"));
+            if batteryhub::addons::admin::take_away(&st.exe, id) {
+                log.ok(format!("Removed what the add-on {id} installed with administrator rights"));
+                removed.push(format!("add-on    {id}"));
+            } else {
+                errors.push(tr("What an add-on installed with administrator rights could not be removed."));
+            }
         }
     }
 
@@ -608,6 +641,7 @@ pub fn uninstall(ed: &Edition, log: &Log, st: &State, purge: bool, progress: Pro
     if let Err(e) = remove_file(log, &st.exe, &mut removed, "program  ") {
         errors.push(e);
     }
+    let _ = std::fs::remove_dir_all(st.dir.join("addons"));
     unregister_app(ed, log, &st.dir, &mut removed);
     remove_dir_if_empty(log, &st.dir, &mut removed);
     remove_dir_if_empty(log, &Edition::root_dir(), &mut removed);
@@ -630,6 +664,9 @@ pub fn uninstall(ed: &Edition, log: &Log, st: &State, purge: bool, progress: Pro
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => errors.push(format!("Could not delete {}: {e}", data.display())),
+        }
+        if let Err(e) = remove_official_addons(log, &mut removed) {
+            errors.push(e);
         }
         if let Some(parent) = data.parent() {
             remove_dir_if_empty(log, parent, &mut removed);
@@ -855,6 +892,32 @@ mod tests {
         assert!(inst::open(HKCU, ed.settings_key, false).is_none());
         assert!(inst::open(HKCU, &apps_key(&ed), false).is_none());
         assert_eq!(run_silent(&ed, &[], &o), 0);
+    }
+
+    #[test]
+    fn removing_the_settings_takes_the_official_add_ons_and_leaves_others() {
+        if !in_test_profile("removing_the_settings_takes_the_official_add_ons_and_leaves_others") {
+            return;
+        }
+        let dir = batteryhub::addons::dir();
+        assert!(dir.starts_with(std::env::temp_dir()));
+        let write = |name: &str| {
+            let p = dir.join(name);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "x").unwrap();
+        };
+        let log = Log::new("test", None);
+        for name in ["music/addon.dll", "components/settings.ini", ".logs/music.log", ".logs/mine.log", ".known", "mine/addon.json"] {
+            write(name);
+        }
+        remove_official_addons(&log, &mut Vec::new()).unwrap();
+        assert!(!dir.join("music").exists() && !dir.join("components").exists() && !dir.join(".logs/music.log").exists());
+        assert!(dir.join("mine/addon.json").exists() && dir.join(".logs/mine.log").exists() && dir.join(".known").exists());
+        std::fs::remove_dir_all(dir.join("mine")).unwrap();
+        write("music/addon.dll");
+        remove_official_addons(&log, &mut Vec::new()).unwrap();
+        assert!(!dir.exists());
+        remove_official_addons(&log, &mut Vec::new()).unwrap();
     }
 
     #[test]

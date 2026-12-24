@@ -581,9 +581,9 @@ impl Ui {
         y += self.px(30.0);
         let lf = self.fonts.get(self.px(12.0), 400, Face::Text);
         let note = if purge {
-            tr("Warning levels, device names, options and the 7-day history are deleted for good.")
+            tr("Warning levels, device names, options and the 30-day history are deleted for good.")
         } else {
-            tr("They stay, so a later install picks them up again (a few kilobytes).")
+            tr("They stay, so a later install picks them up again.")
         };
         b.text(&note, lf, if purge { t.orange } else { t.faint }, rect(p + self.px(34.0), y, w - 2 * p - self.px(40.0), self.px(36.0)), DT_LEFT | DT_WORDBREAK);
         let fy = self.footer_y(h) + dy;
