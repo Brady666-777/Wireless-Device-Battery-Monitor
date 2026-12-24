@@ -4,37 +4,77 @@
 //! (eightbitdo.cpp), the ROCCAT Kone XP Air (roccat.cpp) and the GameSir Cyclone 3 / N3S
 //! (gamesir.cpp). Only battery reads are sent. Not tried on hardware here.
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::device::{DeviceKind, DeviceStatus, PollContext};
 use crate::hid::{HidColl, HidDev};
 use crate::util::{Deadline, sleep_ms};
 
-/// Handles of devices that only push their level stay open between polls, so Windows queues the
-/// reports; with each, the last frame read.
-type Listeners = HashMap<String, (HidDev, Option<((i32, bool), Instant)>)>;
+/// A device that only pushes its level: a resident thread keeps a read pending at all times.
+/// Windows does not queue interrupt reports for a handle with no pending read, so reading only
+/// briefly at poll time misses frames that arrive every 20-40 s (Model I 2: none ever landed).
+struct Listener {
+    last: Arc<Mutex<Option<((i32, bool), Instant)>>>,
+    alive: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+}
+
+type Listeners = HashMap<String, Listener>;
+
+fn spawn_listener(c: &HidColl, parse: fn(&[u8]) -> Option<(i32, bool)>) -> Option<Listener> {
+    let device = HidDev::open_read_only(c)?;
+    let last = Arc::new(Mutex::new(None));
+    let alive = Arc::new(AtomicBool::new(true));
+    let stop = Arc::new(AtomicBool::new(false));
+    let (thread_last, thread_alive, thread_stop) = (last.clone(), alive.clone(), stop.clone());
+    std::thread::spawn(move || {
+        let mut failures = 0;
+        while !thread_stop.load(Ordering::Relaxed) {
+            let started = Instant::now();
+            match device.read(5_000) {
+                Some(report) => {
+                    failures = 0;
+                    if let Some(frame) = parse(&report) {
+                        *thread_last.lock().unwrap_or_else(|e| e.into_inner()) = Some((frame, Instant::now()));
+                    }
+                }
+                // A timeout takes the full 5 s; an error returns at once (device unplugged).
+                None if started.elapsed() < Duration::from_secs(1) => {
+                    failures += 1;
+                    if failures >= 5 {
+                        break;
+                    }
+                    sleep_ms(500);
+                }
+                None => {}
+            }
+        }
+        thread_alive.store(false, Ordering::Relaxed);
+    });
+    Some(Listener { last, alive, stop })
+}
 
 /// The newest frame `parse` accepts on `c` and its age. Never waits for one: a new listener has
 /// its first reading at a later poll.
-fn listen<T>(c: &HidColl, parse: impl Fn(&[u8]) -> Option<T>, keep: impl Fn(T) -> (i32, bool)) -> Option<((i32, bool), Duration)> {
+fn listen(c: &HidColl, parse: fn(&[u8]) -> Option<(i32, bool)>) -> Option<((i32, bool), Duration)> {
     static OPEN: Mutex<Option<Listeners>> = Mutex::new(None);
     let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
     let open = open.get_or_insert_default();
-    if !open.contains_key(&c.path) {
-        open.insert(c.path.clone(), (HidDev::open_read_only(c)?, None));
-    }
-    let (device, last) = open.get_mut(&c.path)?;
-    for _ in 0..64 {
-        let Some(report) = device.read(20) else { break };
-        if let Some(frame) = parse(&report) {
-            *last = Some((keep(frame), Instant::now()));
-        }
-    }
-    let found = last.map(|(value, at)| (value, at.elapsed()));
-    // shortcut: a handle that went quiet (device replugged) is only reopened after 5 minutes.
-    if found.is_some_and(|(_, age)| age > Duration::from_secs(300)) {
+    if open.get(&c.path).is_some_and(|l| !l.alive.load(Ordering::Relaxed)) {
         open.remove(&c.path);
+    }
+    if !open.contains_key(&c.path) {
+        open.insert(c.path.clone(), spawn_listener(c, parse)?);
+    }
+    let listener = open.get(&c.path)?;
+    let found = listener.last.lock().unwrap_or_else(|e| e.into_inner()).map(|(value, at)| (value, at.elapsed()));
+    // A handle that went quiet (device replugged) is reopened after 5 minutes.
+    if found.is_some_and(|(_, age)| age > Duration::from_secs(300)) {
+        if let Some(old) = open.remove(&c.path) {
+            old.stop.store(true, Ordering::Relaxed);
+        }
     }
     found
 }
@@ -57,20 +97,20 @@ fn solakaka(r: &[u8]) -> Option<(i32, bool)> {
 }
 
 /// `06 FB PP ..`
-fn model_i2(r: &[u8]) -> Option<i32> {
-    (r.len() >= 3 && r[..2] == [0x06, 0xFB] && r[2] <= 100).then(|| i32::from(r[2]))
+fn model_i2(r: &[u8]) -> Option<(i32, bool)> {
+    (r.len() >= 3 && r[..2] == [0x06, 0xFB] && r[2] <= 100).then(|| (i32::from(r[2]), false))
 }
 
 /// `A0 RAW 07 ..`: a linear fit of the raw value, as the original does.
-fn gm41(r: &[u8]) -> Option<i32> {
-    (r.len() >= 7 && r[0] == 0xA0 && r[2] == 0x07).then(|| ((i32::from(r[1]) * 51 + 1810) / 100).clamp(0, 100))
+fn gm41(r: &[u8]) -> Option<(i32, bool)> {
+    (r.len() >= 7 && r[0] == 0xA0 && r[2] == 0x07).then(|| (((i32::from(r[1]) * 51 + 1810) / 100).clamp(0, 100), false))
 }
 
 fn poll_pushed(ctx: &mut PollContext) {
     // The cable (026E) comes first and wins.
     for (pid, cable) in [(0x026E, true), (0x026F, false)] {
         for c in ctx.find(0x04F3, pid, |c| c.page() == 0x000A && c.usage() == 0 && c.in_len() == 32) {
-            let Some(((percent, charging), _)) = listen(&c, solakaka, |f| f) else { continue };
+            let Some(((percent, charging), _)) = listen(&c, solakaka) else { continue };
             ctx.claim(0x04F3, pid);
             if !ctx.out.iter().any(|o| o.key == "solakaka:sm809pro") {
                 let s = status("solakaka:sm809pro", "Solakaka SM809 Pro", DeviceKind::Mouse, cable, (0x04F3, pid));
@@ -78,23 +118,52 @@ fn poll_pushed(ctx: &mut PollContext) {
             }
         }
     }
-    let cable = !ctx.find(0x093A, 0x821A, |_| true).is_empty();
-    for c in ctx.find(0x093A, 0x821D, |c| c.iface == 1 && c.page() == 0xFF00 && c.usage() == 0xFF00 && c.in_len() == 8) {
-        let Some(((percent, _), age)) = listen(&c, model_i2, |p| (p, false)) else { continue };
-        // Frames come every 20-40 s; the cable sends none, its presence means charging.
-        if cable || age < Duration::from_secs(90) {
-            let s = status("glorious:model-i-2", "Glorious Model I 2 Wireless", DeviceKind::Mouse, false, (0x093A, 0x821D));
-            ctx.add(DeviceStatus { percent, charging: cable, ..s }, 0x093A, 0x821D);
-            break;
+    // Model I 2 on its cable pushes nothing; CORE asks with a feature report instead
+    // (verified on hardware): SetFeature `03 08 FA 14 ..`, then GetFeature answers
+    // `03 08 14 <level> <charging>`. The cable wins over the receiver's last frame.
+    let mut model_i2_wired = false;
+    for c in ctx.find(0x093A, 0x821A, |c| c.page() == 0xFF00 && c.usage() == 0x0001 && c.feat_len() == 64) {
+        let Some(d) = HidDev::open(&c).or_else(|| HidDev::open_feature_only(&c)) else { continue };
+        let mut request = [0u8; 64];
+        request[..4].copy_from_slice(&[0x03, 0x08, 0xFA, 0x14]);
+        if !d.set_feature(&request) {
+            continue;
         }
+        sleep_ms(50);
+        let Some(r) = d.get_feature(0x03) else { continue };
+        if r.len() < 5 || r[..3] != [0x03, 0x08, 0x14] || r[3] > 100 {
+            continue;
+        }
+        let (percent, charging) = (i32::from(r[3]), r[4] == 1);
+        let s = status("glorious:model-i-2", "Glorious Model I 2 Wireless", DeviceKind::Mouse, true, (0x093A, 0x821A));
+        ctx.add(DeviceStatus { percent, charging, full: percent == 100, ..s }, 0x093A, 0x821A);
+        model_i2_wired = true;
+        break;
     }
+    if !model_i2_wired {
+        poll_model_2(ctx, 0x821D, "glorious:model-i-2", "Glorious Model I 2 Wireless");
+    }
+    // The same receiver collection; not confirmed.
+    poll_model_2(ctx, 0x822D, "glorious:model-o-2", "Glorious Model O 2 Wireless");
     for (pid, cable) in [(0x0D4B, true), (0x0D4C, false)] {
         for c in ctx.find(0x0DB0, pid, |c| c.iface == 1 && c.page() == 0xFF10 && c.usage() == 0x0006 && c.in_len() >= 7) {
-            let Some(((percent, _), _)) = listen(&c, gm41, |p| (p, false)) else { continue };
+            let Some(((percent, _), _)) = listen(&c, gm41) else { continue };
             if !ctx.out.iter().any(|o| o.key == "msi:gm41") {
                 let s = status("msi:gm41", "MSI Clutch GM41 Lightweight Wireless", DeviceKind::Mouse, cable, (0x0DB0, pid));
                 ctx.add(DeviceStatus { percent, detail: "approximate".into(), ..s }, 0x0DB0, pid);
             }
+        }
+    }
+}
+
+/// A Glorious receiver that pushes the level by itself, every 20-40 s.
+fn poll_model_2(ctx: &mut PollContext, pid: u16, key: &str, name: &str) {
+    for c in ctx.find(0x093A, pid, |c| c.iface == 1 && c.page() == 0xFF00 && c.usage() == 0xFF00 && c.in_len() == 8) {
+        let Some(((percent, _), age)) = listen(&c, model_i2) else { continue };
+        if age < Duration::from_secs(90) {
+            let s = status(key, name, DeviceKind::Mouse, false, (0x093A, pid));
+            ctx.add(DeviceStatus { percent, ..s }, 0x093A, pid);
+            break;
         }
     }
 }
@@ -228,11 +297,11 @@ mod tests {
     fn frames() {
         assert_eq!(solakaka(&[4, 1, 1, 1, 60, 1, 0, 0, 1, 0x11, 0, 1]), Some((60, true)));
         assert_eq!(solakaka(&[4, 0, 1, 1, 50, 0, 0, 0, 1, 0x11, 0, 1]), None);
-        assert_eq!(model_i2(&[6, 0xFB, 73, 0, 0, 0, 0, 0]), Some(73));
+        assert_eq!(model_i2(&[6, 0xFB, 73, 0, 0, 0, 0, 0]), Some((73, false)));
         assert_eq!(model_i2(&[6, 0xFA, 73]), None);
         // The captures behind the original's fit: raw 4D = 57 %, 48 = 54 %.
-        assert_eq!(gm41(&[0xA0, 0x4D, 7, 0, 0x94, 0, 0x94]), Some(57));
-        assert_eq!(gm41(&[0xA0, 0x48, 7, 0, 0x94, 0, 0x94]), Some(54));
+        assert_eq!(gm41(&[0xA0, 0x4D, 7, 0, 0x94, 0, 0x94]), Some((57, false)));
+        assert_eq!(gm41(&[0xA0, 0x48, 7, 0, 0x94, 0, 0x94]), Some((54, false)));
         let mut r = [0u8; 64];
         r[..2].copy_from_slice(&[0x0A, 0x05]);
         r[14] = 88;
