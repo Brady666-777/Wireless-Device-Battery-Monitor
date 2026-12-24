@@ -148,15 +148,10 @@ pub fn embed(parent: HWND, want: Option<(RECT, bool, Skin)>) {
     unsafe {
         let hinst = GetModuleHandleW(None).unwrap_or_default();
         // Layered, so that the form fades in like the pages of the settings do.
-        // With the animations off in the settings it is there at once.
-        let fade = crate::settings::dashboard_look(crate::install::TASKBAR.settings_key).animations;
-        let layered = if fade { WS_EX_LAYERED } else { WINDOW_EX_STYLE(0) };
-        if let Ok(form) = CreateWindowExW(WS_EX_CONTROLPARENT | layered, CLASS, w!(""), WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, x, y, w, h, Some(parent), None, Some(hinst.into()), None) {
-            if fade {
-                FADE_FROM.with(|f| f.set(Some(std::time::Instant::now())));
-                let _ = windows::Win32::UI::WindowsAndMessaging::SetLayeredWindowAttributes(form, COLORREF(0), 0, windows::Win32::UI::WindowsAndMessaging::LWA_ALPHA);
-                SetTimer(Some(form), FADE_TIMER, 15, Some(fade_in));
-            }
+        if let Ok(form) = CreateWindowExW(WS_EX_CONTROLPARENT | WS_EX_LAYERED, CLASS, w!(""), WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, x, y, w, h, Some(parent), None, Some(hinst.into()), None) {
+            FADE_FROM.with(|f| f.set(Some(std::time::Instant::now())));
+            let _ = windows::Win32::UI::WindowsAndMessaging::SetLayeredWindowAttributes(form, COLORREF(0), 0, windows::Win32::UI::WindowsAndMessaging::LWA_ALPHA);
+            SetTimer(Some(form), FADE_TIMER, 15, Some(fade_in));
         }
     }
 }

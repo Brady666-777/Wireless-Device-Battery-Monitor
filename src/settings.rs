@@ -11,7 +11,7 @@
 //!  * `Merged`: two connections of one device joined into one logical device (#644): the value
 //!    name is the secondary key, its data the key that keeps the history and settings;
 //!  * `IconFile`: path of a user-chosen ICO / PNG icon for the device (#476);
-//!  * `Dashboard`: how the dashboard looks, for all devices (theme of each mode, scale, animations).
+//!  * `Dashboard`: how the dashboard looks, for all devices (theme of each mode, scale).
 use std::collections::{HashMap, HashSet};
 
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -53,7 +53,6 @@ pub struct DashboardLook {
     pub light: &'static str,
     /// Percent of the design's size.
     pub scale: u32,
-    pub animations: bool,
 }
 
 /// The scales to choose from: every 5 %.
@@ -62,7 +61,7 @@ pub const SCALE_STEP: u32 = 5;
 
 impl Default for DashboardLook {
     fn default() -> Self {
-        DashboardLook { appearance: Appearance::System, dark: palettes::DARK_DEFAULT, light: palettes::LIGHT_DEFAULT, scale: 85, animations: true }
+        DashboardLook { appearance: Appearance::System, dark: palettes::DARK_DEFAULT, light: palettes::LIGHT_DEFAULT, scale: 85 }
     }
 }
 
@@ -99,7 +98,6 @@ pub fn dashboard_look(settings_key: &str) -> DashboardLook {
         dark: theme("DarkTheme", true).unwrap_or(first.dark),
         light: theme("LightTheme", false).unwrap_or(first.light),
         scale: util::reg_get_dword(&key, "Scale").filter(|v| SCALES.contains(v) && v % SCALE_STEP == 0).unwrap_or(first.scale),
-        animations: util::reg_get_dword(&key, "Animations").map_or(first.animations, |v| v != 0),
     }
 }
 
@@ -114,7 +112,6 @@ pub fn set_dashboard_look(settings_key: &str, look: &DashboardLook) -> bool {
             && k.set_string("DarkTheme", look.dark)
             && k.set_string("LightTheme", look.light)
             && k.set_dword("Scale", look.scale)
-            && k.set_dword("Animations", u32::from(look.animations))
     })
 }
 
@@ -2573,12 +2570,12 @@ mod tests {
         let key = format!(r"Software\BatteryHubTest-look-{}", std::process::id());
         assert_eq!(dashboard_look(&key), DashboardLook::default());
         let first = DashboardLook::default();
-        assert_eq!((first.appearance, first.dark, first.light, first.scale, first.animations), (Appearance::System, "Onyx", "Pearl", 85, true));
+        assert_eq!((first.appearance, first.dark, first.light, first.scale), (Appearance::System, "Onyx", "Pearl", 85));
         // Light with Prism, then dark with Black Vanilla, and back.
         let mut look = DashboardLook { appearance: Appearance::Light, light: "Prism", ..first };
         assert!(set_dashboard_look(&key, &look));
         assert_eq!(dashboard_look(&key).palette(false).name, "Prism");
-        look = DashboardLook { appearance: Appearance::Dark, dark: "Black Vanilla", scale: 110, animations: false, ..dashboard_look(&key) };
+        look = DashboardLook { appearance: Appearance::Dark, dark: "Black Vanilla", scale: 110, ..dashboard_look(&key) };
         assert!(set_dashboard_look(&key, &look));
         assert_eq!(dashboard_look(&key), look);
         assert_eq!(dashboard_look(&key).palette(true).name, "Black Vanilla");
@@ -2591,7 +2588,6 @@ mod tests {
         assert!(k.set_string("DarkTheme", "Pearl") && k.set_string("LightTheme", "?") && k.set_string("Appearance", "") && k.set_dword("Scale", 87));
         let mended = dashboard_look(&key);
         assert_eq!((mended.dark, mended.light, mended.appearance, mended.scale), ("Onyx", "Pearl", Appearance::System, 85));
-        assert!(!mended.animations);
         drop(k);
         assert!(inst::delete_tree(HKCU, &key));
     }

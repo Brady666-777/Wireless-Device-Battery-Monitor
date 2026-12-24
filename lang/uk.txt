@@ -502,7 +502,6 @@ Could not read = Не вдалося прочитати
 Not supported by this profile = Цей профіль не підтримує налаштування
 Write not confirmed = Запис не підтверджено
 Choose a longer period to see earlier ones. = Вибери довший період, щоб побачити попередні.
-Animations = Анімації
 App scale = Масштаб
 Theme = Тема
 Light = Світла

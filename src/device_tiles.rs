@@ -510,7 +510,7 @@ impl Dash {
             if let Some(f) = self.strip.floating.as_mut().filter(|f| f.key == *key) {
                 let t = if preview.is_some() {
                     0.0
-                } else if self.look.animations && f.from != tile {
+                } else if f.from != tile {
                     f.landing.go(1.0, LAND_MS);
                     self.strip.sliding |= f.landing.running();
                     f.landing.value()
@@ -521,7 +521,7 @@ impl Dash {
                 continue;
             }
             let slot = preview.map_or(i, |(from, to)| preview_slot(i, from, to));
-            let (first, second) = if self.look.animations && let Some(shift) = self.strip.shifts.get_mut(key) {
+            let (first, second) = if let Some(shift) = self.strip.shifts.get_mut(key) {
                 shift.go(slot as f32, SHIFT_MS);
                 self.strip.sliding |= shift.from != shift.to && shift.running();
                 slide_rects(&grid.tiles, w, shift.value())
@@ -857,7 +857,6 @@ mod tests {
     #[test]
     fn drag_follows_pointer_and_shifts_reverse_without_moving_hit_areas() {
         let mut d = panel(&many(5));
-        d.look.animations = true;
         d.base = Some(paint(&mut d));
         let a = d.hits.rect_of(ID_DEVICE + 1).unwrap();
         let b = d.hits.rect_of(ID_DEVICE + 3).unwrap();
@@ -880,16 +879,13 @@ mod tests {
         assert_eq!(d.hits.iter().count(), count);
         assert_eq!(d.hits.rect_of(ID_DEVICE + 3), Some(b));
         assert!(d.cancel_tile());
-        d.look.animations = false;
         d.redraw_tiles();
-        assert!(!d.strip.moving_tiles() && !d.strip.sliding());
         assert_eq!(d.devices[1].0.key, "device 1");
     }
 
     #[test]
     fn drop_in_gap_lands_once_and_keeps_selection() {
         let mut d = panel(&many(5));
-        d.look.animations = true;
         paint(&mut d);
         let a = d.hits.rect_of(ID_DEVICE).unwrap();
         let b = d.hits.rect_of(ID_DEVICE + 2).unwrap();

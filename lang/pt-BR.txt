@@ -502,7 +502,6 @@ Could not read = Não foi possível ler
 Not supported by this profile = Não compatível com este perfil
 Write not confirmed = Gravação não confirmada
 Choose a longer period to see earlier ones. = Escolha um período maior para ver as anteriores.
-Animations = Animações
 App scale = Escala
 Theme = Tema
 Light = Claro

@@ -506,7 +506,6 @@ Could not read = Nu s-a putut citi
 Not supported by this profile = Neacceptat de acest profil
 Write not confirmed = Scriere neconfirmată
 Choose a longer period to see earlier ones. = Alegeți o perioadă mai lungă pentru cele anterioare.
-Animations = Animații
 App scale = Scară
 Theme = Temă
 Light = Luminos

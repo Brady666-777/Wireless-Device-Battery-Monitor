@@ -502,7 +502,6 @@ Could not read = Не удалось прочитать
 Not supported by this profile = Не поддерживается этим профилем
 Write not confirmed = Запись не подтверждена
 Choose a longer period to see earlier ones. = Выберите период подлиннее, чтобы увидеть прошлые.
-Animations = Анимации
 App scale = Масштаб
 Theme = Тема
 Light = Светлая

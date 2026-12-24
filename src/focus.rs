@@ -286,11 +286,11 @@ mod tests {
         d.toggle_settings();
         d.prefs.page = preferences::APPEARANCE;
         paint(&mut d);
-        let mut seen: Vec<u32> = (0..17).map(|_| tab(&mut d, false)).collect();
-        assert_eq!(seen.iter().filter(|id| (ID_PREFS_CLOSE..=ID_PREFS_ANIMATIONS).contains(id)).count(), 7, "{seen:?}");
+        let mut seen: Vec<u32> = (0..16).map(|_| tab(&mut d, false)).collect();
+        assert_eq!(seen.iter().filter(|id| (ID_PREFS_CLOSE..=ID_PREFS_SCALE).contains(id)).count(), 6, "{seen:?}");
         seen.sort();
         seen.dedup();
-        assert!(seen.contains(&ID_PREFS_THEME) && seen.contains(&ID_PREFS_SCALE) && seen.contains(&ID_PREFS_ANIMATIONS));
+        assert!(seen.contains(&ID_PREFS_THEME) && seen.contains(&ID_PREFS_SCALE));
         while d.focus != Some(ID_PREFS_THEME) {
             tab(&mut d, false);
         }

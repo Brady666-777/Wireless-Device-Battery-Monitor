@@ -872,7 +872,7 @@ struct App {
     card_dpi_hover: Option<usize>,
     /// The dashboard's theme, read whenever a card opens: the cards wear it.
     card_theme: Option<batteryhub::gui::Theme>,
-    /// The dashboard's "Animations", read with the theme: off, the noise control jumps.
+    /// Off (only in tests that want a still picture), the noise control jumps.
     card_motion: bool,
     /// The noise control on the card of Sony headphones, and its tooltip.
     card_noise: noise::Noise,
@@ -6916,7 +6916,7 @@ impl App {
         }
         // The dashboard's theme as it is now: a change shows on the next card.
         self.card_theme = Some(menu_theme());
-        self.card_motion = settings::dashboard_look(SETTINGS_KEY).animations;
+        self.card_motion = true;
         let opening = !(self.card_anim.visible && self.card_anim.showing && self.card_anim.content.as_ref().is_some_and(|c| c.key == d.key));
         self.noise_sync(&d, opening);
         let look = self.card_look(&d);

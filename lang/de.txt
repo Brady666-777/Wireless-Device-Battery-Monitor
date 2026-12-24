@@ -502,7 +502,6 @@ Could not read = Lesen fehlgeschlagen
 Not supported by this profile = Von diesem Profil nicht unterstützt
 Write not confirmed = Schreiben nicht bestätigt
 Choose a longer period to see earlier ones. = Wählen Sie einen längeren Zeitraum, um frühere zu sehen.
-Animations = Animationen
 App scale = Skalierung
 Theme = Design
 Light = Hell

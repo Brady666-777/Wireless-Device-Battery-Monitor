@@ -502,7 +502,6 @@ Could not read = Nepodařilo se načíst
 Not supported by this profile = Tento profil nastavení nepodporuje
 Write not confirmed = Zápis nebyl potvrzen
 Choose a longer period to see earlier ones. = Starší uvidíte po zvolení delšího období.
-Animations = Animace
 App scale = Měřítko
 Theme = Motiv
 Light = Světlý

@@ -502,7 +502,6 @@ Could not read = Uitlezen mislukt
 Not supported by this profile = Niet ondersteund door dit profiel
 Write not confirmed = Schrijven niet bevestigd
 Choose a longer period to see earlier ones. = Kies een langere periode om eerdere te zien.
-Animations = Animaties
 App scale = Schaal
 Theme = Thema
 Light = Licht

@@ -502,7 +502,6 @@ Could not read = Okunamadı
 Not supported by this profile = Bu profil desteklemiyor
 Write not confirmed = Yazma doğrulanmadı
 Choose a longer period to see earlier ones. = Öncekileri görmek için daha uzun bir dönem seçin.
-Animations = Animasyonlar
 App scale = Ölçek
 Theme = Tema
 Light = Açık

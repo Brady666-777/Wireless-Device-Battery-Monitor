@@ -4,8 +4,7 @@
 //! and the settings come and go with a small shift, and a switch moves its knob. All of it is copying
 //! finished pictures: nothing is drawn anew for a step.
 //!
-//! A change in the middle of a movement goes on from what is on screen at that moment. Without
-//! animations every painting shows at once.
+//! A change in the middle of a movement goes on from what is on screen at that moment.
 use super::*;
 use std::time::Instant;
 
@@ -25,11 +24,10 @@ const PRESSED: f32 = 0.2;
 
 /// Areas of the switches themselves, + which one; never hit, the control lies over them.
 pub(super) const KNOB: u32 = 11_200;
-pub(super) const KNOBS: u32 = 3;
+pub(super) const KNOBS: u32 = 2;
 
 #[derive(Clone, Copy)]
 pub(super) enum Knob {
-    Animations,
     CutOff,
     Light,
 }
@@ -199,18 +197,6 @@ impl Dash {
         self.animating() || redraws
     }
 
-    /// Animations were switched off: everything is at once where it was going.
-    pub(super) fn stop_motion(&mut self) {
-        self.reveal = Tween::new(1.0);
-        self.keyboard.fold.arrive();
-        if let Some(scroll) = self.motion.scroll.take() {
-            self.panel_scroll = scroll.to.round() as i32;
-        }
-        self.motion.fade = None;
-        self.motion.press = Tween::new(0.0);
-        self.invalidate();
-    }
-
     /// Something is moved by hand: it stays under the pointer.
     fn held(&self) -> bool {
         self.strip.moving_tiles() || self.scale_drag.is_some()
@@ -249,13 +235,13 @@ impl Dash {
         }
     }
 
-    /// Scrolls the panel to `target`: smoothly with animations, else at once.
+    /// Scrolls the panel to `target`: smoothly, without a window at once.
     pub(super) fn glide_panel(&mut self, target: i32) {
         let target = target.clamp(0, self.panel_scroll_max);
         if target == self.panel_scroll {
             return;
         }
-        if self.look.animations && !self.hwnd.0.is_null() {
+        if !self.hwnd.0.is_null() {
             let mut scroll = Tween::new(self.panel_scroll as f32);
             scroll.go(target as f32, HEIGHT_MS);
             self.motion.scroll = Some(scroll);
@@ -269,7 +255,7 @@ impl Dash {
 
     /// Before a painting: keeps what is on screen if the new one is to follow it.
     pub(super) fn keep_shown(&mut self, size: (i32, i32)) -> bool {
-        let soft = std::mem::take(&mut self.motion.soft) && self.look.animations;
+        let soft = std::mem::take(&mut self.motion.soft);
         if self.base.as_ref().is_none_or(|base| base.size() != size) {
             self.motion.fade = None;
             return false;
@@ -427,7 +413,7 @@ impl Dash {
     pub(super) fn press_at(&mut self, x: i32, y: i32) {
         let hit = self.hits.at(x, y).filter(|id| focus::is_button(*id));
         self.motion.pressed = hit.and_then(|id| Some((id, self.hits.rect_of(id)?)));
-        if self.motion.pressed.is_some() && self.look.animations {
+        if self.motion.pressed.is_some() {
             self.motion.press.go(1.0, PRESS_MS.0);
             self.start_anim();
         }
@@ -505,7 +491,6 @@ mod tests {
     #[test]
     fn tile_drag_interrupts_the_dashboard_fade_and_does_not_restart_it_on_drop() {
         let mut d = dash();
-        d.look.animations = true;
         let a = d.hits.rect_of(ID_DEVICE).unwrap();
         let b = d.hits.rect_of(ID_DEVICE + 2).unwrap();
         d.hover = Some(ID_DEVICE + 1);
@@ -713,12 +698,8 @@ mod tests {
 
     #[test]
     fn a_switch_moves_its_knob() {
-        let mut d = dash();
-        d.toggle_settings();
-        render(&mut d);
-        d.motion.fade = None;
-        // (The switch itself ends all movement; here only its look.)
-        let r = d.hits.rect_of(KNOB + Knob::Animations as u32).unwrap();
+        let d = dash();
+        let r = rect(100, 100, 36, 21);
         let mut b = Buffer::new(W, H).unwrap();
         let t = d.theme;
         let light = |b: &mut Buffer, at: f32| {
@@ -735,30 +716,6 @@ mod tests {
         controls::switch(&mut usual, &t, r.left as f32, r.top as f32, 36.0, 21.0, true, false);
         let y = (r.top + r.bottom) / 2;
         assert!((r.left..r.right).enumerate().all(|(i, x)| usual.px()[(y * W + x) as usize] & 255 == steps[4][i]));
-    }
-
-    #[test]
-    fn without_animations_nothing_moves_and_they_stop_on_the_way() {
-        let mut d = dash();
-        d.set_tab(HISTORY_TAB);
-        render(&mut d);
-        assert!(d.fading());
-        d.toggle_settings();
-        render(&mut d);
-        d.settings_click(ID_PREFS_ANIMATIONS);
-        std::thread::sleep(std::time::Duration::from_millis(3));
-        assert!(!d.look.animations && !d.animating());
-        for tab in [BATTERY_TAB, HISTORY_TAB] {
-            d.set_tab(tab);
-            render(&mut d);
-            assert!(d.motion.fade.is_none() && !d.animating());
-        }
-        d.settings_click(ID_PREFS_ANIMATIONS);
-        render(&mut d);
-        d.toggle_settings();
-        d.set_tab(BATTERY_TAB);
-        render(&mut d);
-        assert!(d.fading(), "and on again");
     }
 
     /// What a step costs, beside a painting.

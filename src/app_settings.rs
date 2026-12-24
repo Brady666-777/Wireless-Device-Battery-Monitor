@@ -6,12 +6,8 @@ use crate::palettes;
 use crate::settings::{Appearance, DashboardLook, SCALE_STEP, SCALES};
 
 // The design's measures.
-const HEIGHT: f32 = 292.0;
+const HEIGHT: f32 = 239.0;
 const PAD: f32 = 19.0;
-
-/// Four-pointed star for "Animations".
-const SPARKLE_ICON: [&[(f32, f32)]; 1] =
-    [&[(12.0, 2.5), (14.2, 9.8), (21.5, 12.0), (14.2, 14.2), (12.0, 21.5), (9.8, 14.2), (2.5, 12.0), (9.8, 9.8), (12.0, 2.5)]];
 
 /// The scale slider while it is held: its track (window px) and the scale it would set.
 #[derive(Clone, Copy)]
@@ -81,9 +77,6 @@ impl Dash {
             ID_PREFS_SYSTEM => self.change_look(|look| look.appearance = Appearance::System),
             ID_PREFS_DARK => self.change_look(|look| look.appearance = Appearance::Dark),
             ID_PREFS_LIGHT => self.change_look(|look| look.appearance = Appearance::Light),
-            ID_PREFS_ANIMATIONS => {
-                self.change_look(|look| look.animations = !look.animations);
-            }
             id if (ID_PREFS_TILE..ID_PREFS_TILE + palettes::PALETTES.len() as u32).contains(&id) => {
                 let p = &palettes::PALETTES[(id - ID_PREFS_TILE) as usize];
                 self.change_look(|look| {
@@ -160,10 +153,6 @@ impl Dash {
         self.refresh_theme();
         if rescale {
             self.rescale(scale);
-        }
-        if !self.look.animations {
-            // What is moving arrives at once.
-            self.stop_motion();
         }
         self.invalidate();
     }
@@ -252,15 +241,11 @@ impl Dash {
         true
     }
 
-    /// The charts draw themselves in again, or are there at once without animations.
+    /// The charts draw themselves in again.
     pub(super) fn reveal_again(&mut self) {
-        if self.look.animations {
-            self.reveal = Tween::new(0.0);
-            self.reveal.go(1.0, 450.0);
-            self.start_anim();
-        } else {
-            self.reveal = Tween::new(1.0);
-        }
+        self.reveal = Tween::new(0.0);
+        self.reveal.go(1.0, 450.0);
+        self.start_anim();
     }
 
     pub(super) fn draw_appearance(&mut self, b: &mut Buffer, left_edge: i32, top: i32, width: i32) {
@@ -310,19 +295,15 @@ impl Dash {
             self.hits.add(seg, id);
         }
 
-        // Theme, scale, animations: each on a line of its own.
+        // Theme and scale: each on a line of its own.
         let row_h = px(53.0);
-        let rows = [(115.0, tr("Theme"), Some("\u{E790}")), (168.0, tr("App scale"), Some("\u{E740}")), (221.0, tr("Animations"), None)];
-        let mut tops = [0; 3];
+        let rows = [(115.0, tr("Theme"), "\u{E790}"), (168.0, tr("App scale"), "\u{E740}")];
+        let mut tops = [0; 2];
         for (top_of, (offset, name, icon)) in tops.iter_mut().zip(&rows) {
             let y = r.top + px(*offset);
             *top_of = y;
             b.fill(left, y, right - left, 1, t.stroke);
-            let mark = rect(left, y, px(16.0), row_h);
-            match icon {
-                Some(icon) => b.text(icon, icons, t.dim, mark, DT_CENTER | line),
-                None => draw_outline(b, &SPARKLE_ICON, left as f32, (y + (row_h - px(16.0)) / 2) as f32, 16.0 * s, 1.75, t.dim),
-            }
+            b.text(icon, icons, t.dim, rect(left, y, px(16.0), row_h), DT_CENTER | line);
             b.text(name, body, t.text, rect(left + px(26.0), y, px(112.0), row_h), DT_LEFT | DT_END_ELLIPSIS | line);
         }
 
@@ -350,12 +331,6 @@ impl Dash {
         let held = self.scale_drag.is_some() || self.hover == Some(ID_PREFS_SCALE);
         controls::slider(b, &t, s, (from, to), cy, knob, held, true);
         self.hits.add(RECT { left: from - px(8.0), top: tops[1] + px(10.0), right: to + px(8.0), bottom: tops[1] + row_h - px(10.0) }, ID_PREFS_SCALE);
-
-        // The switch of the animations.
-        let switch = rect(right - px(36.0), tops[2] + (row_h - px(21.0)) / 2, px(36.0), px(21.0));
-        controls::switch(b, &t, switch.left as f32, switch.top as f32, 36.0 * s, 21.0 * s, self.look.animations, false);
-        self.knob(motion::Knob::Animations, switch, self.look.animations, false);
-        self.hits.add(RECT { left: switch.left - px(6.0), top: switch.top - px(8.0), right: switch.right + px(4.0), bottom: switch.bottom + px(8.0) }, ID_PREFS_ANIMATIONS);
 
         // Every theme as a small picture of itself, dark ones first: one click takes it, with its mode.
         let gap = px(8.0);
@@ -552,21 +527,6 @@ mod tests {
     }
 
     #[test]
-    fn switched_off_animations_arrive_at_once_and_can_be_switched_on_again() {
-        let mut d = panel();
-        d.reveal_again();
-        assert!(d.animating());
-        d.settings_click(ID_PREFS_ANIMATIONS);
-        assert!(!d.look.animations && d.reveal.value() == 1.0);
-        d.reveal_again();
-        assert_eq!(d.reveal.value(), 1.0);
-        d.settings_click(ID_PREFS_ANIMATIONS);
-        assert!(d.look.animations);
-        d.reveal_again();
-        assert!(d.reveal.value() < 1.0);
-    }
-
-    #[test]
     fn the_panel_fits_every_language() {
         for s in [0.8_f32, 0.85, 1.0, 1.25, 1.875] {
             let px = |v: f32| (v * s).round() as i32;
@@ -583,7 +543,7 @@ mod tests {
                 for name in ["System", "Dark", "Light"] {
                     fits(&t[name], small, 68.0);
                 }
-                for name in ["Theme", "App scale", "Animations"] {
+                for name in ["Theme", "App scale"] {
                     fits(&t[name], body, 112.0);
                 }
             }

@@ -502,7 +502,6 @@ Could not read = อ่านไม่สำเร็จ
 Not supported by this profile = โปรไฟล์นี้ไม่รองรับ
 Write not confirmed = ยังไม่ยืนยันการเขียน
 Choose a longer period to see earlier ones. = เลือกช่วงที่ยาวขึ้นเพื่อดูรายการก่อนหน้า
-Animations = แอนิเมชัน
 App scale = ขนาด
 Theme = ธีม
 Light = สว่าง

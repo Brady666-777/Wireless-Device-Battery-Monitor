@@ -502,7 +502,6 @@ Could not read = 无法读取
 Not supported by this profile = 此配置不支持
 Write not confirmed = 写入未确认
 Choose a longer period to see earlier ones. = 选择更长的时段以查看更早的记录。
-Animations = 动画
 App scale = 缩放
 Theme = 主题
 Light = 浅色

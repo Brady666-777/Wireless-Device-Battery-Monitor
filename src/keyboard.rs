@@ -250,10 +250,6 @@ impl Fold {
     fn moving(&self) -> bool {
         self.px != self.target
     }
-    /// Is at once where it was going.
-    pub(super) fn arrive(&mut self) {
-        self.go(self.target, false);
-    }
     /// By how much the panel is higher than in the last painting.
     pub(super) fn grown(&mut self) -> i32 {
         self.px - std::mem::replace(&mut self.drawn, self.px)
@@ -1189,7 +1185,7 @@ impl Dash {
 
     /// Whether the lit keys are on view and breathe.
     fn breathing(&self) -> bool {
-        self.keyboard.lit_at.is_some() && self.keyboard.breathes() && self.look.animations && self.keyboard_tab_active()
+        self.keyboard.lit_at.is_some() && self.keyboard.breathes() && self.keyboard_tab_active()
     }
 
     /// After a painting: from now on the light moves by itself.
@@ -1559,7 +1555,7 @@ impl Dash {
 
     /// Lets the fold grow or shrink to `height` from where it is now.
     fn fold_to(&mut self, height: i32) {
-        let animated = self.look.animations && !self.hwnd.0.is_null();
+        let animated = !self.hwnd.0.is_null();
         self.keyboard.fold.go(height, animated);
         if self.hwnd.0.is_null() {
             return;
@@ -2116,7 +2112,7 @@ impl Dash {
             })
             .collect();
         let (colour, strength) = p.glow();
-        let strength = if self.look.animations && p.breathes() { strength * p.breath_now() } else { strength };
+        let strength = if p.breathes() { strength * p.breath_now() } else { strength };
         self.keyboard.lit_at = Some((pad, y));
         let mut top = self.draw_lit_keys(b, (pad, y), width, w, layout, &shown, colour, strength) + self.px(17.0);
 
@@ -2383,7 +2379,6 @@ pub(super) mod tests {
         d.sync_device_settings(false);
         assert!(d.keyboard.tester.seen.contains(&30));
     }
-
 
     #[test]
     fn wave_tester_shows_full_navigation_and_separate_numpad_keys() {
@@ -3271,7 +3266,6 @@ pub(super) mod tests {
             d.base = Some(b);
             d.dirty = false;
         };
-        d.look.animations = true;
         base(&mut d);
         let dark = d.base.as_mut().unwrap().px().to_vec();
         d.keyboard.breath = 0.98;
@@ -3295,12 +3289,7 @@ pub(super) mod tests {
         assert_eq!(d.breathe(), Breath::Held);
         d.close_choice();
         d.dirty = false;
-        // Without animations, and with any other effect, it is at its full strength and still.
-        d.look.animations = false;
-        assert_eq!(d.breathe(), Breath::Over);
-        base(&mut d);
-        assert!(d.base.as_mut().unwrap().px().iter().map(|p| u64::from(p >> 16 & 255)).sum::<u64>() > dark.iter().map(|p| u64::from(p >> 16 & 255)).sum::<u64>());
-        d.look.animations = true;
+        // With any other effect it is still.
         d.keyboard.want[1] = Some(RED);
         assert_eq!(d.breathe(), Breath::Over);
     }
@@ -3314,7 +3303,6 @@ pub(super) mod tests {
         d.paint(&mut b, W, H);
         d.base = Some(b);
         d.dirty = false;
-        d.look.animations = true;
         let start = Instant::now();
         for _ in 0..200 {
             d.keyboard.breathing_since = Some(Instant::now());

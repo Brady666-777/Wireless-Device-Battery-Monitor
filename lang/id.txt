@@ -502,7 +502,6 @@ Could not read = Tidak dapat dibaca
 Not supported by this profile = Tidak didukung oleh profil ini
 Write not confirmed = Penulisan belum dikonfirmasi
 Choose a longer period to see earlier ones. = Pilih periode lebih panjang untuk melihat yang lama.
-Animations = Animasi
 App scale = Skala
 Theme = Tema
 Light = Terang

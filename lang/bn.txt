@@ -501,7 +501,6 @@ Could not read = পড়া যায়নি
 Not supported by this profile = এই প্রোফাইলে সমর্থিত নয়
 Write not confirmed = লেখা নিশ্চিত হয়নি
 Choose a longer period to see earlier ones. = আগেরগুলো দেখতে দীর্ঘ সময় বেছে নিন।
-Animations = অ্যানিমেশন
 App scale = আকার
 Theme = থিম
 Light = হালকা

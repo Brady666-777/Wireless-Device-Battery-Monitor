@@ -503,7 +503,6 @@ Could not read = 読み取れませんでした
 Not supported by this profile = このプロファイルでは未対応
 Write not confirmed = 書き込みを確認できませんでした
 Choose a longer period to see earlier ones. = 以前のものを見るには、より長い期間を選んでください。
-Animations = アニメーション
 App scale = 表示倍率
 Theme = テーマ
 Light = ライト

@@ -503,7 +503,6 @@ Could not read = Could not read
 Not supported by this profile = Not supported by this profile
 Write not confirmed = Write not confirmed
 Choose a longer period to see earlier ones. = Choose a longer period to see earlier ones.
-Animations = Animations
 App scale = App scale
 Theme = Theme
 Light = Light

@@ -353,7 +353,6 @@ const ID_PREFS_DARK: u32 = 11_004;
 const ID_PREFS_LIGHT: u32 = 11_005;
 const ID_PREFS_THEME: u32 = 11_006;
 const ID_PREFS_SCALE: u32 = 11_007;
-const ID_PREFS_ANIMATIONS: u32 = 11_008;
 /// + the theme's place in `palettes::PALETTES`
 const ID_PREFS_TILE: u32 = 11_150;
 /// Question marks that explain a setting while they are pointed at.
@@ -2966,7 +2965,7 @@ impl Dash {
                 let opened = if self.mouse_tab_active() { ID_DIAGNOSTICS } else { ID_METHOD };
                 let heading = self.hits.rect_of(opened).map_or(0, |r| r.top + self.panel_scroll);
                 let target = heading.min(self.panel_scroll_max);
-                if self.look.animations && !self.hwnd.0.is_null() {
+                if !self.hwnd.0.is_null() {
                     self.glide_panel(target);
                     self.panel_scroll.min(self.panel_scroll_max)
                 } else {

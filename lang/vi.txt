@@ -502,7 +502,6 @@ Could not read = Không đọc được
 Not supported by this profile = Hồ sơ này không hỗ trợ
 Write not confirmed = Chưa xác nhận ghi
 Choose a longer period to see earlier ones. = Chọn khoảng dài hơn để xem các phiên trước.
-Animations = Hiệu ứng
 App scale = Tỷ lệ
 Theme = Chủ đề
 Light = Sáng

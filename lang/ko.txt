@@ -502,7 +502,6 @@ Could not read = 읽지 못함
 Not supported by this profile = 이 프로필에서 지원하지 않음
 Write not confirmed = 쓰기 확인 안 됨
 Choose a longer period to see earlier ones. = 이전 기록을 보려면 더 긴 기간을 선택하세요.
-Animations = 애니메이션
 App scale = 배율
 Theme = 테마
 Light = 밝게

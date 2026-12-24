@@ -502,7 +502,6 @@ Could not read = Nem sikerült beolvasni
 Not supported by this profile = Ez a profil nem támogatja
 Write not confirmed = Az írás nincs megerősítve
 Choose a longer period to see earlier ones. = A korábbiakhoz válasszon hosszabb időszakot.
-Animations = Animációk
 App scale = Méretezés
 Theme = Téma
 Light = Világos

@@ -502,7 +502,6 @@ Could not read = Kunde inte läsa
 Not supported by this profile = Stöds inte av den här profilen
 Write not confirmed = Skrivningen har inte bekräftats
 Choose a longer period to see earlier ones. = Välj en längre period för att se tidigare.
-Animations = Animationer
 App scale = Skala
 Theme = Tema
 Light = Ljust
