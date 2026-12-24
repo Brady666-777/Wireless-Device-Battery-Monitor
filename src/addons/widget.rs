@@ -5,8 +5,8 @@ use super::journal::Fault;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-/// A setting of the add-on, as BatteryHub's settings show it: `toggle` (on / off), `cycle` (the
-/// next of `values` at a click), `choose` (one of what the add-on found: `choices.txt`) or `wheel`
+/// A setting of the add-on, as BatteryHub's settings show it: `toggle` (on / off), `cycle` (one
+/// of `values`, chosen from a list), `choose` (one of what the add-on found: `choices.txt`) or `wheel`
 /// (the key held while turning the wheel: off, Ctrl, Shift, Alt). `key` is the name it is saved
 /// under; the add-on reads it from there.
 #[derive(Clone, Default, Debug, PartialEq)]

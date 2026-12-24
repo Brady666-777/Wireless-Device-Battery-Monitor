@@ -271,8 +271,8 @@ The add-on's page shows the code. The whole story is in its log (see **The log**
 | `icon` | no | its icon on the list, on its page and in the menu: a character of Segoe Fluent Icons as hex, `"E787"` |
 | `files` | for a link | the files BatteryHub copies or downloads with the add-on, as paths next to `addon.json`: `["clock.py"]`. No spaces, no `..` |
 
-A setting is `{"kind", "key", "name", "default"}`, with `"glyph": "E768"` for its icon on the page. `kind` is `toggle` (0 or 1), `cycle` (the next of
-`"values": [15, 30, 60]` at a click, shown with `"suffix"`; `"names": ["Never"]` are words for the
+A setting is `{"kind", "key", "name", "default"}`, with `"glyph": "E768"` for its icon on the page. `kind` is `toggle` (0 or 1), `cycle` (one of
+`"values": [15, 30, 60]`, chosen from a list, shown with `"suffix"`; `"names": ["Never"]` are words for the
 first of the values), `wheel` (the key held for the wheel) or
 `choose` (one of the lines of `choices.txt` in the add-on's folder: `id<TAB>name`, or
 `id<TAB>name<TAB>icons/one.png` with a picture from that folder; `"auto"` is what no choice is

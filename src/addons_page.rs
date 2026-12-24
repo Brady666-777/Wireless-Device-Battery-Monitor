@@ -4,7 +4,7 @@ use super::preferences::Control;
 use super::*;
 use crate::addons;
 use windows::Win32::UI::WindowsAndMessaging::{IDYES, MB_ICONWARNING, MB_YESNO, MessageBoxW};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 /// 1 + the action whose shortcut is being waited for; 0: none.
 static WAITING: AtomicUsize = AtomicUsize::new(0);
@@ -19,6 +19,7 @@ fn wait_for(action: Option<usize>) {
 /// Opens the page on `tab` (an add-on's settings, or 0 and the other lists).
 pub(super) fn show(d: &mut Dash, tab: usize) {
     wait_for(None);
+    CHOOSING.store(0, Ordering::Relaxed);
     TAB.store(tab, Ordering::Relaxed);
     if d.settings_open {
         d.toggle_settings();
@@ -158,8 +159,30 @@ fn file_dialog(hwnd: HWND, filter: &str) -> Option<std::path::PathBuf> {
     })
 }
 
-/// The list of the open tab's "choose" row is shown in its place.
-static CHOOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The row of the open tab whose list is shown in the page's place; 0: none.
+static CHOOSING: AtomicU32 = AtomicU32::new(0);
+
+/// The list of a row: its title, what it offers and the id of what is set now.
+fn list_of(id: &str, row: u32) -> Option<(String, Vec<addons::Pick>, String)> {
+    let settings = addons::widget::manifest(id)?.settings;
+    if row == CHOOSE {
+        let set = settings.into_iter().find(|s| s.kind == "choose")?;
+        return Some((tr(&set.name), offered(id), addons::store::text(id, &set.key)));
+    }
+    let set = settings.into_iter().nth(row.checked_sub(SETTING)? as usize)?;
+    let now = addons::setting(id, &set.key, set.default);
+    Some((tr(&set.name), values_of(&set)?, now.to_string()))
+}
+
+/// What a `cycle` or `wheel` setting can be set to.
+fn values_of(set: &addons::widget::Setting) -> Option<Vec<addons::Pick>> {
+    let pick = |v: u32, name| addons::Pick { id: v.to_string(), name, icon: None };
+    match set.kind.as_str() {
+        "cycle" => Some(set.values.iter().map(|&v| pick(v, set.shown(v))).collect()),
+        "wheel" => Some((0..4).map(|v| pick(v, key_name(v))).collect()),
+        _ => None,
+    }
+}
 
 /// What the choose row offers: no choice first, then what the add-on has found.
 fn offered(id: &str) -> Vec<addons::Pick> {
@@ -660,14 +683,25 @@ fn chosen_version(hwnd: HWND, list: &[(&'static str, &'static str)]) -> Option<(
 
 /// A click on the page. Not under the dashboard's lock: a question box runs messages of its own.
 pub(super) fn click(hwnd: HWND, id: u32) {
-    let choosing = CHOOSING.swap(false, Ordering::Relaxed);
+    let choosing = CHOOSING.swap(0, Ordering::Relaxed);
+    // The same row again (the list's back arrow) closes its list.
+    let choose = |row: u32| CHOOSING.store(if choosing == row { 0 } else { row }, Ordering::Relaxed);
     match id {
         i if (PICK..TABS).contains(&i) => {
             if let Some(id) = open_id()
-                && let Some(setting) = addons::choice_setting(&id)
-                && let Some(addons::Pick { id: value, .. }) = offered(&id).get((i - PICK) as usize)
+                && let Some(addons::Pick { id: value, .. }) = list_of(&id, choosing).and_then(|l| l.1.into_iter().nth((i - PICK) as usize))
             {
-                kept(addons::store::set(&id, &setting, value));
+                if choosing == CHOOSE {
+                    if let Some(setting) = addons::choice_setting(&id) {
+                        kept(addons::store::set(&id, &setting, &value));
+                    }
+                } else if let Some(set) = addons::widget::manifest(&id).and_then(|m| m.settings.into_iter().nth((choosing - SETTING) as usize))
+                    && let Ok(v) = value.parse()
+                {
+                    kept(addons::set_setting(&id, &set.key, v));
+                    // What it changed can change where its widgets stand.
+                    with(|d| d.prefs.ask_again());
+                }
             }
         }
         TAB_LEFT => FIRST_TAB.store(FIRST_TAB.load(Ordering::Relaxed).saturating_sub(1), Ordering::Relaxed),
@@ -739,14 +773,7 @@ pub(super) fn click(hwnd: HWND, id: u32) {
             {
                 match set.kind.as_str() {
                     "toggle" => kept(addons::set_option(&id, &set.key, !addons::option(&id, &set.key, set.default != 0))),
-                    "cycle" => {
-                        let now = addons::setting(&id, &set.key, set.default);
-                        let next = set.values.iter().position(|&v| v == now).map_or(0, |k| (k + 1) % set.values.len());
-                        if let Some(&v) = set.values.get(next) {
-                            kept(addons::set_setting(&id, &set.key, v));
-                        }
-                    }
-                    "wheel" => kept(addons::set_setting(&id, &set.key, (addons::scroll_choice(&id, &set.key, set.default) + 1) % 4)),
+                    "cycle" | "wheel" => choose(i),
                     _ => {}
                 }
                 // What it changed can change where its widgets stand.
@@ -779,7 +806,7 @@ pub(super) fn click(hwnd: HWND, id: u32) {
                 with(|d| show(d, (i - TABS) as usize));
             }
         }
-        CHOOSE => CHOOSING.store(!choosing, Ordering::Relaxed),
+        CHOOSE => choose(CHOOSE),
         AUTO => addons::set_auto_update(!addons::auto_update()),
         CHECK => {
             wait_for(None);
@@ -1009,16 +1036,14 @@ impl Dash {
             return;
         }
         if let Some(id) = of {
-            if CHOOSING.load(Ordering::Relaxed) {
-                let title = tr(&addons::widget::manifest(&id).and_then(|m| m.settings.into_iter().find(|s| s.kind == "choose")).map(|s| s.name).unwrap_or_default());
+            let row = CHOOSING.load(Ordering::Relaxed);
+            if let Some((title, list, now)) = list_of(&id, row) {
                 let back = rect(inner.left, y, px(34.0), px(34.0));
-                b.rrect(back.left as f32, back.top as f32, 34.0 * s, 34.0 * s, 9.0 * s, if self.hover == Some(CHOOSE) { t.button_hover } else { t.button }, 1.0);
+                b.rrect(back.left as f32, back.top as f32, 34.0 * s, 34.0 * s, 9.0 * s, if self.hover == Some(row) { t.button_hover } else { t.button }, 1.0);
                 b.text("\u{E72B}", self.fonts.get(px(14.0), 400, Face::Icons), t.text, back, DT_CENTER | line);
-                self.hits.add(back, CHOOSE);
+                self.hits.add(back, row);
                 b.text(&title, label, t.text, rect(back.right + px(12.0), y, inner.right - back.right, px(34.0)), DT_LEFT | line);
                 y += px(46.0);
-                let now = addons::choice_setting(&id).map(|s| addons::store::text(&id, &s)).unwrap_or_default();
-                let list = offered(&id);
                 // Two columns when one would not fit.
                 let item_h = px(44.0);
                 let cols = if list.len() as i32 * (item_h + px(6.0)) > inner.bottom - y { 2 } else { 1 };
@@ -1121,6 +1146,15 @@ mod shortcut_tests {
         assert_eq!(first_tab(&w, 10, 170, 4, 1), 1);
         // One wider than the row is shown alone.
         assert_eq!(first_tab(&[500, 500], 10, 170, 0, 1), 1);
+    }
+
+    #[test]
+    fn a_value_is_chosen_from_a_list() {
+        let set = |kind: &str| addons::widget::Setting { kind: kind.into(), values: vec![0, 30, 60], suffix: " FPS".into(), names: vec!["Never".into()], ..Default::default() };
+        let of = |kind: &str| values_of(&set(kind)).map(|l| l.into_iter().map(|p| (p.id, p.name)).collect::<Vec<_>>());
+        assert_eq!(of("cycle").map(|l| l[1..].to_vec()), Some(vec![("30".into(), "30 FPS".into()), ("60".into(), "60 FPS".into())]));
+        assert_eq!(of("wheel").map(|l| (l.len(), l[1].clone())), Some((4, ("1".into(), "Ctrl".into()))));
+        assert_eq!(of("toggle"), None);
     }
 
     #[test]
