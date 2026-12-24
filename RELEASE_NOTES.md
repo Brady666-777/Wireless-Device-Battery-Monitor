@@ -6,8 +6,8 @@ An ultra-lightweight Rust implementation of BatteryHub for Windows, a recode of 
 
 | File | |
 |---|---|
-| `BatteryHub-Taskbar-Setup-v3.0.exe` | Setup for normal PCs (Intel / AMD, x64) |
-| `BatteryHub-ARM64-Setup-v3.0.exe` | Setup for Windows on ARM |
+| `BatteryHub-Taskbar-Setup-v3.0-x64.exe` | Setup for normal PCs (Intel / AMD, x64) |
+| `BatteryHub-Setup-v3.0-arm64.exe` | Setup for Windows on ARM |
 | `SHA256SUMS.txt` | Checksum |
 
 Already installed? Use *Check for updates...* in the right-click menu (v1.1 and later), or run the new setup and click **Update**. Your settings and autostart choice are kept.
@@ -554,4 +554,13 @@ Many were not tried on hardware here. The full list with ids and notes is in the
 - No duplicate, garbled strip after an Explorer restart (seen on the small Windows 10 taskbar of ExplorerPatcher).
 - Safe fallback to notification-area icons on a vertical taskbar or an unknown Explorer layout; unit tests and CI.
 
-Windows may show a SmartScreen warning because the file is not code-signed: click *More info* -> *Run anyway*.
+## Which file do I need?
+
+| Your PC | File |
+|---|---|
+| **Windows 10 / 11 on Intel or AMD** (almost every PC and laptop) | `BatteryHub-Taskbar-Setup-v3.0-x64.exe` |
+| **Windows on ARM** (Snapdragon laptops such as Copilot+ PCs with Snapdragon X, Surface Pro X) | `BatteryHub-Setup-v3.0-arm64.exe` |
+
+Not sure? *Settings -> System -> About -> System type*: "x64-based processor" is the first file, "ARM-based processor" the second. There is no version for macOS or Linux.
+
+Both setups are code-signed. A new version may still show a SmartScreen warning at first: click *More info* -> *Run anyway*.
