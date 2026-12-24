@@ -31,6 +31,14 @@ jobs:
       - name: Unit tests (drivers, settings, removal rules)
         run: cargo test --release --locked --lib --bins
 
+      - name: Tests of the official add-ons
+        shell: pwsh
+        run: |
+          foreach ($addon in 'components', 'microphone', 'music') {
+            cargo test --release --locked --manifest-path "addons/$addon/Cargo.toml" --target-dir target/addons
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
       - name: Documentation tests
         run: cargo test --release --locked --doc
 
