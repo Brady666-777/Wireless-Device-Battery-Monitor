@@ -27,10 +27,11 @@ use crate::util::hex4;
 const VID: u16 = 0x1532;
 /// (dongle, cable, name). The V3 Pro ids (and the Xbox edition's) take the same query: OpenRazer
 /// PR #2794 documents it on the V3 Pro, as the original C++ BatteryHub reads them (#858).
-const MODELS: [(u16, u16, &str); 3] = [
+const MODELS: [(u16, u16, &str); 4] = [
     (0x057A, 0x0579, "Razer BlackShark V3"),
     (0x0577, 0x0576, "Razer BlackShark V3 Pro"),
     (0x0A55, 0x0A4E, "Razer BlackShark V3 Pro for Xbox"),
+    (0x0A58, 0x0A51, "Razer BlackShark V3 for Xbox"),
 ];
 const QUERY_EVERY: Duration = Duration::from_secs(30 * 60);
 /// A reply comes within milliseconds while the headset is linked.
