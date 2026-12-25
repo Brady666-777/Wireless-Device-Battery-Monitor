@@ -127,7 +127,7 @@ pub fn decode_status(r: &[u8]) -> Option<(i32, bool)> {
 /// src/drivers/rapoo_protocol.h; #668, #851): low nibble of byte 1 = link (0..2), byte 7 = 1 on
 /// battery or 2 charging (0 too on battery, as the VT3 Max Gen2 sends: a VT3S Max, #1288), byte 8 =
 /// level. Only listened to.
-const NORDIC: [(u16, u16, &str); 23] = [
+const NORDIC: [(u16, u16, &str); 24] = [
     (0x1412, 0x4612, "Rapoo VT3"),
     (0x1416, 0x4616, "Rapoo VT7 Max"),
     (0x1410, 0x4610, "Rapoo VT0"),
@@ -144,6 +144,7 @@ const NORDIC: [(u16, u16, &str); 23] = [
     (0x1B06, 0x4B06, "Rapoo VT3 Max V2"),
     (0x1462, 0x4662, "Rapoo VT3 V2"), // #890, the reporter's frames
     (0x1464, 0x4664, "Rapoo VT3S V2"), // #647, frames captured live on the mouse
+    (0x144B, 0x464B, "Rapoo VT3S Max V2"), // #1312, three frames from its owner; bytes 13..14 name 464B
     (0x1460, 0x4660, "Rapoo mouse"), // #1078, the reporter's capture; bytes 13..14 name 4660
     // A 13-byte FF00:0002 with the same report; no cable id known (the original C++ BatteryHub 1.1.3,
     // from a report; not tried on hardware).
@@ -154,8 +155,9 @@ const NORDIC: [(u16, u16, &str); 23] = [
     // The VT9 Pro V2 receiver (#1174): the same 19-byte FF00:0002 collection beside FF00:000E..0012 as the 14A5;
     // no cable id known, not tried on hardware.
     (0x14A9, 0x0000, "Rapoo VT9 Pro V2"),
-    // The VT0 Air MAX receiver (Discord device request): the same 19-byte FF00:0002 collection; not tried on hardware.
-    (0x14A1, 0x0000, "Rapoo VT0 Air MAX"),
+    // The VT0 Air MAX receiver (Discord device request): the same 19-byte FF00:0002 collection. Its owner reads it (#1136)
+    // and names the cable.
+    (0x14A1, 0x46A1, "Rapoo VT0 Air MAX"),
     // Device requests with the same 19-byte FF00:0002 collection; not tried on hardware.
     (0x1B0C, 0x0000, "Rapoo VT3 Air MAX V2"),
     (0x1B20, 0x0000, "Rapoo VT2 RT V2"),
@@ -311,32 +313,34 @@ fn poll_all_pushed(ctx: &mut PollContext, quick: bool) {
     }
 }
 
+/// The Bloody R36 answers the VT3SE's exchange on its own receiver (myfinder-device-battery, AGPL,
+/// facts only); not confirmed.
+const TRIGGERED: [((u16, u16), &str, &str); 2] = [((VID, VT3SE), "rapoo:vt3se", "Rapoo VT3SE"), ((0x1956, 0x3001), "bloody:r36", "Bloody R36")];
+
 fn poll_vt3se(ctx: &mut PollContext, quick: bool) {
-    if ctx.is_claimed(VID, VT3SE) {
-        return;
+    for ((vid, pid), key, name) in TRIGGERED {
+        if ctx.is_claimed(vid, pid) {
+            continue;
+        }
+        let inputs = ctx.find(vid, pid, |c| c.page() == 0xFF01 && c.usage() == 0x0001 && c.in_len() >= 8);
+        let triggers = ctx.find(vid, pid, |c| c.page() == 0xFF02 && c.usage() == 0x0001 && c.feat_len() == TRIGGER.len() as u16);
+        let ms = if quick { VT3SE_QUICK_MS } else { VT3SE_REPLY_MS };
+        let Some(percent) = paired(&inputs, &triggers).iter().find_map(|(input, trigger)| read_vt3se(input, trigger, ms)) else { continue };
+        ctx.add(
+            DeviceStatus {
+                key: key.into(),
+                name: name.into(),
+                kind: DeviceKind::Mouse,
+                via: "2.4 GHz receiver".into(),
+                hw: Some((vid, pid)),
+                grace_sec: 1800,
+                percent,
+                ..Default::default()
+            },
+            vid,
+            pid,
+        );
     }
-    let inputs = ctx.find(VID, VT3SE, |c| c.page() == 0xFF01 && c.usage() == 0x0001 && c.in_len() >= 8);
-    let triggers = ctx.find(VID, VT3SE, |c| c.page() == 0xFF02 && c.usage() == 0x0001 && c.feat_len() == TRIGGER.len() as u16);
-    let pairs = paired(&inputs, &triggers);
-    if pairs.is_empty() {
-        return;
-    }
-    let ms = if quick { VT3SE_QUICK_MS } else { VT3SE_REPLY_MS };
-    let Some(percent) = pairs.iter().find_map(|(input, trigger)| read_vt3se(input, trigger, ms)) else { return };
-    ctx.add(
-        DeviceStatus {
-            key: "rapoo:vt3se".into(),
-            name: "Rapoo VT3SE".into(),
-            kind: DeviceKind::Mouse,
-            via: "2.4 GHz receiver".into(),
-            hw: Some((VID, VT3SE)),
-            grace_sec: 1800,
-            percent,
-            ..Default::default()
-        },
-        VID,
-        VT3SE,
-    );
 }
 
 pub fn is_live_listener(vid: u16, pid: u16) -> bool {

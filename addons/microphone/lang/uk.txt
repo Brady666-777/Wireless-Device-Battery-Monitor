@@ -1,0 +1,13 @@
+@decimal = ,
+Microphone = Мікрофон
+Mute or unmute = Вимкнути або увімкнути звук
+Microphone to mute = Мікрофон для вимкнення
+Windows default = Типовий у Windows
+Show with the devices = Показувати разом із пристроями
+Volume: hold the key and scroll over the microphone = Гучність: утримуйте клавішу та крутіть коліщатко над мікрофоном
+Microphone on = Мікрофон увімкнено
+Muted = Вимкнено
+Click to mute or unmute = Натисніть, щоб вимкнути або ввімкнути
+No microphone selected = Мікрофон не вибрано
+unplugged = від’єднано
+Your microphone on the taskbar: a click mutes and unmutes it = Ваш мікрофон на панелі завдань: клік вимикає та вмикає його

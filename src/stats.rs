@@ -22,6 +22,14 @@ pub const MIN_TOTAL_SECS: u64 = 3600;
 /// quarter after twice as long, and so on: the figures follow how the device is used now.
 pub const HALF_LIFE_SECS: u64 = 7 * 24 * 3600;
 
+/// The level never really moves this far (percent) between two readings by itself, unless the device
+/// reports in steps nearly as large (see `jumps`).
+pub const JUMP: u8 = 10;
+/// Nor this fast (percent per hour), on battery and on power.
+const JUMP_RATE: (f64, f64) = (60.0, 200.0);
+/// A session that drained this many times faster or slower than usual is left out.
+pub const ODD_TIMES: f64 = 3.0;
+
 /// One stretch on battery or on power, between two readings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Session {
@@ -52,6 +60,9 @@ pub struct Stats {
     pub charges: Vec<Session>,
     /// Average drop while on battery, % per hour.
     pub discharge_rate: Option<f64>,
+    /// The slow and the fast rate of the sessions, when they are far apart: the time left is
+    /// somewhere between the two.
+    pub spread: Option<(f64, f64)>,
     /// Average rise while charging, % per hour.
     pub charge_rate: Option<f64>,
     /// 100 % to 0 % at the average rate, in hours.
@@ -93,6 +104,51 @@ pub fn counts_charge(s: &Session) -> bool {
     s.to >= s.from.saturating_add(MIN_RISE) && s.secs() >= MIN_CHARGE_SECS
 }
 
+/// The usual change of the level between two readings, in percent: 1 for most devices, 25 for one
+/// that knows only four levels.
+fn usual_step(pts: &[Point]) -> u8 {
+    let mut steps: Vec<u8> = pts.windows(2).filter(|w| !w[1].starts()).map(|w| w[0].level.abs_diff(w[1].level)).filter(|&d| d > 0).collect();
+    steps.sort_unstable();
+    steps.get(steps.len() / 2).copied().unwrap_or(1)
+}
+
+/// From `a` to `b` the reading jumped (a new calibration, a wrong reading, a charge nobody
+/// reported): neither use nor charging moves the level like that, so it says nothing about the rate.
+fn jumps(a: &Point, b: &Point, usual: u8, charging: bool) -> bool {
+    let step = a.level.abs_diff(b.level);
+    let hours = b.t.saturating_sub(a.t).max(60) as f64 / 3600.0;
+    step > JUMP.max(usual.saturating_mul(3)) && f64::from(step) / hours > if charging { JUMP_RATE.1 } else { JUMP_RATE.0 }
+}
+
+/// The rate below which `share` of the weight lies; `all`: rates and their weights, sorted.
+fn weighted(all: &[(f64, f64)], share: f64) -> f64 {
+    let mut left = all.iter().map(|r| r.1).sum::<f64>() * share;
+    all.iter().find(|r| { left -= r.1; left <= 0.0 }).or(all.last()).map_or(0.0, |r| r.0)
+}
+
+/// `sessions` without those far off the usual rate, and the slow and fast rate when what is left
+/// still differs a lot. `slack`: the percent a session may be off just because levels are rounded.
+fn usual_sessions<'a>(sessions: &[&'a Session], weight: impl Fn(&Session) -> f64, slack: f64) -> (Vec<&'a Session>, Option<(f64, f64)>) {
+    let drop = |s: &Session| f64::from(s.from) - f64::from(s.to);
+    let rates = |list: &[&Session]| {
+        let mut all: Vec<(f64, f64)> = list.iter().map(|s| (-s.rate(), weight(s))).collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        all
+    };
+    // Two that disagree do not tell which of them is the odd one.
+    let usual = weighted(&rates(sessions), 0.5);
+    if sessions.len() < 3 || usual <= 0.0 {
+        return (sessions.to_vec(), None);
+    }
+    let expected = |s: &Session| usual * s.secs() as f64 / 3600.0;
+    let kept: Vec<&Session> = sessions.iter().copied().filter(|s| (expected(s) / ODD_TIMES - slack..=expected(s) * ODD_TIMES + slack).contains(&drop(s))).collect();
+    // A session of a percent or two has no rate worth comparing.
+    let telling: Vec<&Session> = kept.iter().copied().filter(|s| drop(s) > slack).collect();
+    let all = rates(&telling);
+    let (slow, fast) = (weighted(&all, 0.2), weighted(&all, 0.8));
+    (kept, (telling.len() >= 3 && fast >= slow * 2.0).then_some((slow, fast)))
+}
+
 /// Statistics of `pts` (oldest first, as History::series returns them). `current` is the
 /// device's level and charging state right now, if it is connected.
 pub fn compute(pts: &[Point], current: Option<(i32, bool)>) -> Stats {
@@ -111,6 +167,7 @@ pub fn compute(pts: &[Point], current: Option<(i32, bool)>) -> Stats {
         clean.push(Point { flags, ..*p });
     }
     let pts = &clean[..];
+    let usual = usual_step(pts);
     // Runs: consecutive points of the same state within one stretch of monitoring.
     // Right after a charge a device keeps reporting the level it reached for a while (the reading
     // settles before it moves), also across times it was off: a discharge only counts from its
@@ -145,10 +202,15 @@ pub fn compute(pts: &[Point], current: Option<(i32, bool)>) -> Stats {
                 None => run.clear(),
             }
         }
-        if let Some(s) = session(&run, charging)
-            && run.len() > 1
-        {
-            if charging { st.charges.push(s) } else { st.discharges.push(s) }
+        if charging {
+            // Put on power, many devices read higher at once: the charge counts from there.
+            while run.len() > 2 && jumps(&run[0], &run[1], usual, true) {
+                run.remove(0);
+            }
+            st.charges.extend(session(&run, true).filter(|_| run.len() > 1));
+        } else {
+            // A jump ends a session, and the next one starts after it.
+            st.discharges.extend(run.chunk_by(|a, b| !jumps(a, b, usual, false)).filter(|part| part.len() > 1).filter_map(|part| session(part, false)));
         }
         i = j;
     }
@@ -168,18 +230,25 @@ pub fn compute(pts: &[Point], current: Option<(i32, bool)>) -> Stats {
         st.monitored_secs += e.t.saturating_sub(s);
     }
 
+    let newest = pts.last().map_or(0, |p| p.t);
+    let recent = |s: &Session| 0.5f64.powf(newest.saturating_sub(s.end) as f64 / HALF_LIFE_SECS as f64);
     // A session that ends a little higher than it started (a reading jumping back by 1 %) counts
     // with that rise, so such steps cancel out instead of only the drops being added up.
-    let (drop, secs) = st.discharges.iter().filter(|s| counts_discharge(s)).fold((0i64, 0u64), |(d, t), s| (d + s.from as i64 - s.to as i64, t + s.secs()));
-    if secs >= MIN_TOTAL_SECS && drop >= MIN_DROP as i64 {
+    let total = |list: &[&Session]| list.iter().fold((0i64, 0u64), |(d, t), s| (d + s.from as i64 - s.to as i64, t + s.secs()));
+    let enough = |(drop, secs): (i64, u64)| secs >= MIN_TOTAL_SECS && drop >= MIN_DROP as i64;
+    let counted: Vec<&Session> = st.discharges.iter().filter(|s| counts_discharge(s)).collect();
+    let (kept, spread) = usual_sessions(&counted, |s| recent(s) * s.secs() as f64, f64::from(usual) * 1.5 + 1.5);
+    let kept = if enough(total(&kept)) { kept } else { counted };
+    let (drop, secs) = total(&kept);
+    if enough((drop, secs)) {
         // The thresholds above count everything measured; the rate itself prefers what is recent.
-        let newest = pts.last().map_or(0, |p| p.t);
-        let (wdrop, whours) = st.discharges.iter().filter(|s| counts_discharge(s)).fold((0f64, 0f64), |(d, h), s| {
-            let w = 0.5f64.powf(newest.saturating_sub(s.end) as f64 / HALF_LIFE_SECS as f64);
+        let (wdrop, whours) = kept.iter().fold((0f64, 0f64), |(d, h), s| {
+            let w = recent(s);
             (d + w * (s.from as f64 - s.to as f64), h + w * s.secs() as f64 / 3600.0)
         });
         // Only rises in the recent sessions (a reading creeping back up): the plain average then.
         let rate = if wdrop > 0.0 { wdrop / whours } else { drop as f64 / (secs as f64 / 3600.0) };
+        st.spread = spread;
         st.discharge_rate = Some(rate);
         st.battery_life_h = Some(100.0 / rate);
         if let Some((level, false)) = current
@@ -320,6 +389,47 @@ mod tests {
         let st = compute(&pts, Some((72, false)));
         assert!(st.discharge_rate.is_some(), "{st:?}");
         assert_eq!(st.discharges.len(), 2, "the gap before the 0 % reading stays a gap");
+    }
+
+    #[test]
+    fn a_jump_of_the_level_is_no_use_of_the_battery() {
+        // 1 %/h, with the reading falling from 77 to 40 at once and going on from there; then
+        // one wrong reading of 5 %; then up to 90 with no word of a charge.
+        let pts = [
+            p(0, 80, START), p(60, 79, 0), p(120, 78, 0), p(180, 77, 0), p(185, 40, 0), p(240, 40, 0), p(300, 39, 0), p(360, 38, 0),
+            p(365, 5, 0), p(370, 38, 0), p(430, 37, 0), p(490, 36, 0), p(495, 90, 0), p(555, 89, 0), p(615, 88, 0),
+        ];
+        let rate = compute(&pts, Some((88, false))).discharge_rate.unwrap();
+        assert!((0.8..1.1).contains(&rate), "{rate}");
+        // A device that knows four levels only moves by jumps: they are its use.
+        let coarse = [p(0, 100, START), p(600, 75, 0), p(610, 75, 0), p(1200, 75, 0), p(1210, 50, 0), p(1800, 50, 0), p(1810, 25, 0)];
+        let rate = compute(&coarse, None).discharge_rate.unwrap();
+        assert!((rate - 75.0 / (1810.0 / 60.0)).abs() < 0.01, "{rate}");
+        // On power a reading that leaps up at once is no charging speed: 60 -> 90 % in an hour.
+        let mut power = vec![p(0, 41, START), p(10, 40, 0), p(11, 40, CHARGING)];
+        power.extend((0..=30).map(|i| p(12 + u64::from(i) * 2, 60 + i, CHARGING)));
+        assert!((compute(&power, None).charge_rate.unwrap() - 30.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_session_unlike_the_others_is_left_out_and_a_wide_spread_is_said() {
+        let day = 24 * 60;
+        // `rates` in % per hour, a session of `hours` each, one a day.
+        let days = |rates: &[u8], hours: u8| -> Vec<Point> {
+            let one = |(i, &r): (usize, &u8)| (0..=hours).map(move |h| p(i as u64 * day + u64::from(h) * 60, 95 - r * h, if h == 0 { START } else { 0 }));
+            rates.iter().enumerate().flat_map(one).collect()
+        };
+        let st = compute(&days(&[2, 2, 20, 2, 2], 4), None);
+        assert!((st.discharge_rate.unwrap() - 2.0).abs() < 1e-9 && st.spread.is_none(), "{:?}", st.discharge_rate);
+        // Three slow days and two fast ones, none of them odd: an average, and how far apart they are.
+        let st = compute(&days(&[2, 5, 2, 5, 2], 4), None);
+        let (slow, fast) = st.spread.unwrap();
+        assert!((slow, fast) == (2.0, 5.0) && (2.5..4.0).contains(&st.discharge_rate.unwrap()));
+        // Hours without a single percent of a slow device are its rate, not something odd.
+        let slow = [p(0, 80, START), p(120, 78, 0), p(200, 78, START), p(320, 78, 0), p(400, 78, START), p(520, 76, 0), p(600, 76, START), p(720, 75, 0)];
+        assert!((compute(&slow, None).discharge_rate.unwrap() - 5.0 / 8.0).abs() < 0.01);
+        // Two that disagree: nobody knows which is the odd one.
+        assert!((compute(&days(&[2, 20], 4), None).discharge_rate.unwrap() - 11.0).abs() < 1.0);
     }
 
     #[test]

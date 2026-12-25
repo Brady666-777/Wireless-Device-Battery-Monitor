@@ -16,7 +16,11 @@ use crate::util::hex4;
 const REPORT: u8 = 0x13;
 const CMD: u8 = 0x4A;
 const REPLY_MS: u64 = 1000;
-const MODELS: [(u16, u16, &str); 5] = [
+/// 0150 is sold with several keyboards (Royal Kludge S98, LEOBOG K98 Pro, Redragon K761 PRO, ARDOR Katana V2):
+/// the same frame in myfinder-device-battery (AGPL, facts only), with charging in byte 6's high bits. Not confirmed here.
+const SHARED: (u16, u16) = (0x258A, 0x0150);
+const MODELS: [(u16, u16, &str); 6] = [
+    (SHARED.0, SHARED.1, "Wireless keyboard"),
     (0x258A, 0x024F, "VGN V98 Pro V3"),
     (0x258A, 0x027F, "VGN V98 Pro V3"),
     (0x258A, 0x027B, "VGN V87 V2"),
@@ -33,9 +37,9 @@ pub fn request() -> [u8; 20] {
 }
 
 /// The level in a reply (report id included).
-pub fn parse(r: &[u8]) -> Option<i32> {
+pub fn parse(r: &[u8]) -> Option<(i32, bool)> {
     // Our own request read back carries 0 at the level's place and 01 after the command.
-    (r.len() >= 6 && r[..2] == [REPORT, CMD] && r != &request()[..] && r[5] <= 100).then(|| i32::from(r[5]))
+    (r.len() >= 7 && r[..2] == [REPORT, CMD] && r != &request()[..] && r[5] <= 100).then(|| (i32::from(r[5]), r[6] & 0xF0 != 0))
 }
 
 pub fn poll(ctx: &mut PollContext) {
@@ -43,23 +47,28 @@ pub fn poll(ctx: &mut PollContext) {
         if ctx.is_claimed(vid, pid) {
             continue;
         }
-        let colls = ctx.find(vid, pid, |c| c.page() == 0xFF02 && c.usage() == 0x0002 && c.out_len() >= 20 && c.in_len() >= 6);
-        let Some((c, percent)) = colls.iter().find_map(|c| {
+        let colls = ctx.find(vid, pid, |c| c.page() == 0xFF02 && c.usage() == 0x0002 && c.out_len() >= 20 && c.in_len() >= 7);
+        let Some((c, (percent, charging))) = colls.iter().find_map(|c| {
             let d = HidDev::open(c)?;
             d.ask(&request(), REPLY_MS, parse).or_else(|| d.ask(&request(), REPLY_MS, parse)).map(|p| (c, p))
         }) else {
             continue;
         };
+        let shared = (vid, pid) == SHARED;
+        if shared && percent == 0 {
+            continue; // no keyboard behind the receiver
+        }
         let product = hid::product_string(c);
         let product = product.trim().trim_end_matches(" Dongle").trim_end_matches(" 2.4G").trim();
         let s = DeviceStatus {
             key: format!("vgn-beiying:{}:{}", hex4(vid), hex4(pid)),
-            name: if product.is_empty() { name.into() } else { product.to_string() },
+            name: if product.is_empty() || shared && product.eq_ignore_ascii_case("Gaming Keyboard") { name.into() } else { product.to_string() },
             kind: DeviceKind::Keyboard,
             via: "2.4 GHz receiver".into(),
             hw: Some((vid, pid)),
             grace_sec: 1800,
             percent,
+            charging: shared && charging,
             ..Default::default()
         };
         ctx.add(s, vid, pid);
@@ -78,10 +87,13 @@ mod tests {
         let mut reply = [0u8; 20];
         reply[..2].copy_from_slice(&[0x13, 0x4A]);
         reply[5] = 76;
-        assert_eq!(parse(&reply), Some(76));
+        assert_eq!(parse(&reply), Some((76, false)));
+        reply[6] = 0x10;
+        assert_eq!(parse(&reply), Some((76, true)));
+        reply[6] = 0;
         reply[5] = 101;
         assert_eq!(parse(&reply), None);
         assert_eq!(parse(&r), None); // the request read back
-        assert_eq!(parse(&[0x13, 0x4B, 0, 0, 0, 50]), None);
+        assert_eq!(parse(&[0x13, 0x4B, 0, 0, 0, 50, 0]), None);
     }
 }

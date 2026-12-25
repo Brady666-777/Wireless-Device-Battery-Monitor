@@ -1,0 +1,3 @@
+
+# Signed byte for byte: no line-ending conversion.
+addons/dist/** -text

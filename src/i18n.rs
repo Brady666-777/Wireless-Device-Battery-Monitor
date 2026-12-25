@@ -181,6 +181,33 @@ fn load_in(code: &str, dir: &Path) -> HashMap<String, String> {
     texts
 }
 
+/// Set by the program that runs the add-ons (the setup and the tools leave their code alone).
+pub static WITH_ADDONS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What the add-ons say in `code`: an official one brings its texts with it, another add-on may have `lang/<code>.txt` in its folder (the same
+/// format as BatteryHub's own files). The texts they report are translated like BatteryHub's own,
+/// and BatteryHub's wording wins where both have one.
+fn addon_texts(code: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    if WITH_ADDONS.load(std::sync::atomic::Ordering::Relaxed) {
+        for text in crate::addons::words(code) {
+            out.extend(parse(&text).texts);
+        }
+    }
+    for folder in std::fs::read_dir(crate::addons::dir()).into_iter().flatten().flatten() {
+        let Ok(files) = std::fs::read_dir(folder.path().join("lang")) else { continue };
+        for f in files.flatten() {
+            let name = f.file_name().to_string_lossy().into_owned();
+            if name.strip_suffix(".txt").is_some_and(|c| c.eq_ignore_ascii_case(code))
+                && let Ok(src) = std::fs::read_to_string(f.path())
+            {
+                out.extend(parse(&src).texts);
+            }
+        }
+    }
+    out
+}
+
 /// The decimal separator of a language: the user's file with that code if it sets one, else the
 /// built-in file's, else ".".
 fn decimal_in(code: &str, dir: &Path) -> char {
@@ -238,7 +265,10 @@ pub fn set_language(choice: &str) -> String {
     } else {
         choice.to_string()
     };
-    let texts = load(&code);
+    let mut texts = load(&code);
+    for (key, text) in addon_texts(&code) {
+        texts.entry(key).or_insert(text);
+    }
     let decimal = decimal_in(&code, &user_dir());
     if let Ok(mut c) = CURRENT.write() {
         *c = Some(Current { code: code.clone(), texts, decimal });
@@ -315,7 +345,7 @@ pub fn create_template() -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
-fn escape(s: &str) -> String {
+pub(crate) fn escape(s: &str) -> String {
     s.replace('\n', "\\n")
 }
 
@@ -352,7 +382,8 @@ mod tests {
     fn source_keys() -> BTreeSet<String> {
         let mut out = BTreeSet::new();
         let mut files = vec![PathBuf::from("src/bin/taskbar.rs")];
-        let dirs = ["src", "installer/src", "installer/src/bin"];
+        // src/bin/taskbar holds the taskbar's own modules (the hover cards among them).
+        let dirs = ["src", "src/lab", "src/addons", "src/bin/taskbar", "installer/src", "installer/src/bin"];
         for e in dirs.iter().flat_map(|d| std::fs::read_dir(d).unwrap().flatten()) {
             if e.path().extension().is_some_and(|x| x == "rs") && !e.path().ends_with("i18n.rs") {
                 files.push(e.path());

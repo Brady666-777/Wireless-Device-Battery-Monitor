@@ -25,6 +25,7 @@
 //! The Smailwolf RS6 (firmware FYA6-3311 V4.0.3) answers 100 % and no charging whatever its charge
 //! is, also while off; its own app hides the battery for that reason. So the AJ139 receiver is first
 //! asked whether the mouse is online (cmd ED, from PR #816), and a sleeping one is not read.
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -36,6 +37,7 @@ const PID: u16 = 0x2255;
 const RECEIVER_VID: u16 = 0xA8A5;
 const CABLE_VID: u16 = 0xA8A4;
 const PID_V3_MAX: u16 = 0x2266;
+const LEGACY_KEY: &str = "ajazz139:A8A5:2255";
 /// (VID, PID, cable, name)
 const DEVICES: [(u16, u16, bool, &str); 4] = [
     (RECEIVER_VID, PID, false, "AJAZZ wireless mouse"),
@@ -61,6 +63,8 @@ const WINDOW_AGE: Duration = Duration::from_secs(15 * 60);
 const MIN_KEPT: usize = 3;
 /// A rise this big is a charge, once a second reading confirms it.
 const CHARGE_JUMP: i32 = 10;
+/// The level an AJ139 V2 MC reports right after waking, whatever its charge is.
+const WAKE_LEVEL: i32 = 80;
 
 /// The output report, report ID 0 first.
 pub fn request() -> [u8; 65] {
@@ -234,6 +238,11 @@ fn settle(recent: &mut Vec<(Instant, i32)>, shown: i32, level: i32, now: Instant
         recent.drain(..recent.len() - 2);
         return level;
     }
+    // The app started on a waking mouse: once three readings in a row are well below the
+    // placeholder, it was never the level (#1356).
+    if shown == WAKE_LEVEL && recent.len() >= MIN_KEPT && recent[recent.len() - MIN_KEPT..].iter().all(|&(_, l)| l <= WAKE_LEVEL - CHARGE_JUMP) {
+        recent.drain(..recent.len() - MIN_KEPT);
+    }
     let peak = recent.iter().map(|&(_, l)| l).max().unwrap_or(level);
     // Every recent reading above the shown level is a small top-up.
     let topped_up = recent.len() >= MIN_KEPT && recent.iter().all(|&(_, l)| l > shown);
@@ -241,6 +250,29 @@ fn settle(recent: &mut Vec<(Instant, i32)>, shown: i32, level: i32, now: Instant
 }
 
 static LAST: Mutex<Option<Stable>> = Mutex::new(None);
+
+/// Two receivers in one PC are two mice (#1357): the last reading of each, by interface path.
+static LAST_OF_RECEIVER: Mutex<Option<HashMap<String, Stable>>> = Mutex::new(None);
+
+fn poll_several_receivers(ctx: &mut PollContext) {
+    ctx.poll_receivers(RECEIVER_VID, PID, LEGACY_KEY, supported_collection, |c| {
+        let mut last = LAST_OF_RECEIVER.lock().unwrap_or_else(|e| e.into_inner());
+        let last = last.get_or_insert_default();
+        let picked = choose_reading(true, false, read(c, true), None, last.get(&c.path).cloned())?;
+        last.insert(c.path.clone(), picked.clone());
+        Some(DeviceStatus {
+            name: "AJAZZ wireless mouse".into(),
+            kind: DeviceKind::Mouse,
+            via: picked.source.via().into(),
+            hw: Some((RECEIVER_VID, PID)),
+            grace_sec: 1800,
+            percent: picked.level,
+            charging: picked.charging,
+            ..Default::default()
+        })
+    });
+    ctx.claim(RECEIVER_VID, PID);
+}
 
 /// The cable and the 2.4 GHz receiver of AJ139 are the same mouse. Its cable answer can report
 /// 100 % as soon as it is plugged in, even while the receiver reports the real level (e.g. 50 %).
@@ -289,6 +321,10 @@ fn choose_reading(
 }
 
 pub fn poll(ctx: &mut PollContext) {
+    // The cable cannot be matched to one of several receivers, so it keeps its own entry then.
+    if ctx.find(RECEIVER_VID, PID, supported_collection).len() > 1 {
+        poll_several_receivers(ctx);
+    }
     let mut receiver = None;
     let mut cable = None;
     let (mut receiver_present, mut cable_present) = (false, false);
@@ -347,7 +383,7 @@ pub fn poll(ctx: &mut PollContext) {
         }
         let hw = if receiver_present { (RECEIVER_VID, PID) } else { (CABLE_VID, PID) };
         let s = DeviceStatus {
-            key: format!("ajazz139:{}:{}", hex4(RECEIVER_VID), hex4(PID)),
+            key: LEGACY_KEY.into(),
             name: "AJAZZ wireless mouse".into(),
             kind: DeviceKind::Mouse,
             via: picked.as_ref().map(|s| s.source.via()).unwrap_or(if receiver_present { "2.4 GHz receiver" } else { "USB cable" }).into(),
@@ -366,6 +402,20 @@ pub fn poll(ctx: &mut PollContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_wake_placeholder_is_dropped() {
+        let now = Instant::now();
+        let mut recent = vec![(now, 80)];
+        assert_eq!(settle(&mut recent, 80, 45, now), 80);
+        assert_eq!(settle(&mut recent, 80, 40, now), 80);
+        assert_eq!(settle(&mut recent, 80, 45, now), 45);
+        // A mouse really at 80 % dips under load but comes back.
+        let mut recent = vec![(now, 80)];
+        for level in [65, 80, 65, 70, 80] {
+            assert_eq!(settle(&mut recent, 80, level, now), 80);
+        }
+    }
 
     #[test]
     fn request_frame() {

@@ -24,8 +24,9 @@ const VID: u16 = 0x373B;
 const NANO_DONGLE: u16 = 0x1216;
 /// The NANO dongle, and the Nearlink ids with the same collections (FF05:0001): the ATK A9 PLUS 2.0 NK
 /// (1263), A9 Pro Max 2.0 NK (1264) and VXE R1 SE+ (12DC), as OpenMouse's ATK catalog lists them
-/// (not tried on hardware). 133F is a VXE R1 SE+ "1k dongle" reported with the same collections (#1134).
-const IDS: [u16; 5] = [NANO_DONGLE, 0x1263, 0x1264, 0x12DC, 0x133F];
+/// (not tried on hardware). 11DC is the "NK mouse 8K NANO dongle", whose owner captured this exchange
+/// (#417). 133F is a VXE R1 SE+ "1k dongle" reported with the same collections (#1134).
+const IDS: [u16; 6] = [NANO_DONGLE, 0x1263, 0x1264, 0x12DC, 0x133F, 0x11DC];
 pub const CMD_LEVEL: u8 = 0x07;
 pub const CMD_CHARGING: u8 = 0x0F;
 const REPLY_MS: u64 = 700;
@@ -110,6 +111,12 @@ pub fn poll(ctx: &mut PollContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn captured_on_the_8k_dongle() {
+        assert_eq!(request(CMD_LEVEL)[..8], [0x08, 0x7D, 0x72, 0x02, 0x00, 0x01, 0x07, 0x01]);
+        assert_eq!(parse(&[0x08, 0x72, 0x00, 0x05, 0x00, 0x07, 0x01, 0x5B, 0xB3, 0x10], CMD_LEVEL), Some(Some(91)));
+    }
 
     #[test]
     fn request_frames() {

@@ -76,6 +76,7 @@ fn arctis_pro_wireless(d: &HidDev, pid: u16) -> Option<DeviceStatus> {
         && let Some(r) = arctis_pro_cmd(d, 0x40).filter(|r| r[0] <= 4)
     {
         s.percent = map_to_100(r[0] as i32, 0, 4);
+        s.levels = 4;
     }
     Some(s)
 }
@@ -99,6 +100,7 @@ fn decode_nova_pro_wireless(pid: u16, r: &[u8]) -> DeviceStatus {
     s.charging = r[15] == 0x02;
     if s.connected {
         s.percent = map_to_100(r[6] as i32, 0, 8);
+        s.levels = 8;
     }
     s.dock_percent = dock(r[7], 8);
     s
@@ -125,7 +127,8 @@ fn decode_nova_pro_omni(pid: u16, r: &[u8]) -> DeviceStatus {
 
 /// Nova family: 00 B0 -> status block; layout depends on the model.
 fn nova_family(d: &HidDev, pid: u16) -> Option<DeviceStatus> {
-    let r = write_read(d, &[0x00, 0xB0], 1000).filter(|r| r.len() >= 7)?;
+    // GG reads the same collection, so its replies (e.g. firmware versions) arrive here too.
+    let r = query_echo(d, 0xB0, 7)?;
     Some(decode_nova(pid, &r))
 }
 
@@ -136,9 +139,10 @@ fn decode_nova(pid: u16, r: &[u8]) -> DeviceStatus {
         s = headset(pid, "SteelSeries Arctis 7+");
         s.connected = r[1] != 0x01;
         s.percent = map_to_100(r[2] as i32, 0, 4);
+        s.levels = 4;
         s.charging = r[3] == 0x01;
-    } else if [0x2269, 0x226D, 0x2232, 0x2253].contains(&pid) {
-        let nova5 = [0x2232, 0x2253].contains(&pid);
+    } else if [0x2269, 0x226D, 0x2232, 0x2253, 0x2264].contains(&pid) {
+        let nova5 = [0x2232, 0x2253, 0x2264].contains(&pid);
         s = headset(pid, if nova5 { "SteelSeries Arctis Nova 5" } else { "SteelSeries Arctis Nova 3P Wireless" });
         s.connected = r[1] != 0x02;
         s.percent = clamp100(r[3] as i32);
@@ -165,6 +169,7 @@ fn decode_nova(pid: u16, r: &[u8]) -> DeviceStatus {
         s.connected = r[3] != 0x00;
         s.charging = r[3] == 0x01 || r[3] == 0x02;
         s.percent = if discrete { map_to_100(r[2] as i32, 0, 4) } else { clamp100(r[2] as i32) };
+        s.levels = if discrete { 4 } else { 0 };
     }
     if !s.connected {
         s.percent = -1;
@@ -220,13 +225,17 @@ fn query_echo(d: &HidDev, cmd: u8, min_len: usize) -> Option<Vec<u8>> {
             continue;
         }
         let Some(r) = d.read(wait) else { continue };
-        if r.len() >= min_len && r[0] == cmd {
+        if echoes(&r, cmd, min_len) {
             return Some(r);
         }
         if r.len() >= 2 && r[0] == 0x40 && r[1] == 0xFF {
             return None;
         }
     }
+}
+
+fn echoes(r: &[u8], cmd: u8, min_len: usize) -> bool {
+    r.len() >= min_len && r[0] == cmd
 }
 
 struct AeroxModel {
@@ -259,6 +268,39 @@ const AEROX: &[AeroxModel] = &[
     AeroxModel { pid: 0x1860, receiver_pid: 0x1860, name: "SteelSeries Aerox 5 Wireless Diablo IV Edition", wired: false, percent: false },
 ];
 
+/// The other product id the same mouse shows under when its cable is plugged or pulled.
+pub fn sibling(pid: u16) -> Option<u16> {
+    let own = AEROX.iter().find(|m| m.pid == pid)?;
+    AEROX.iter().find(|o| o.receiver_pid == own.receiver_pid && o.pid != pid).map(|o| o.pid)
+}
+
+/// What a mouse's level is shown as: the battery does not rise while it is not charging, nor fall
+/// while it is, so a reading against that (the cable makes the voltage jump) is kept out. A big fall
+/// is taken only when the next reading says so too, a big rise when it lasts (charged away from this PC).
+fn steady(key: &str, level: i32, charging: bool) -> i32 {
+    static LAST: std::sync::Mutex<Vec<(String, i32, bool, Option<(i32, u32)>)>> = std::sync::Mutex::new(Vec::new());
+    let mut all = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(at) = all.iter().position(|a| a.0 == key) else {
+        all.push((key.into(), level, charging, None));
+        return level;
+    };
+    let (_, last, was, doubt) = all[at].clone();
+    let (shown, doubt) = if was != charging || last < 0 || level < 0 {
+        (level, None)
+    } else if charging {
+        (level.max(last), None)
+    } else if level <= last && last - level <= 10 {
+        (level, None)
+    } else if (level - last).abs() > 10 {
+        let seen = doubt.filter(|(d, _)| (d - level).abs() <= 5).map_or(1, |(_, n)| n + 1);
+        if seen >= if level < last { 2 } else { 5 } { (level, None) } else { (last, Some((level, seen))) }
+    } else {
+        (last, None)
+    };
+    all[at] = (key.into(), shown, charging, doubt);
+    shown
+}
+
 fn aerox(d: &HidDev, pid: u16) -> Option<DeviceStatus> {
     let m = AEROX.iter().find(|a| a.pid == pid)?;
     let cmd = if m.wired { 0x92 } else { 0xD2 };
@@ -281,6 +323,9 @@ fn aerox(d: &HidDev, pid: u16) -> Option<DeviceStatus> {
     } else if r[1] & 0x7F <= 21 {
         s.percent = ((r[1] & 0x7F) as i32 - 1) * 5;
         s.charging = r[1] & 0x80 != 0;
+    }
+    if s.percent >= 0 {
+        s.percent = steady(&s.key, s.percent, s.charging);
     }
     Some(s)
 }
@@ -366,7 +411,7 @@ fn models() -> Vec<(Vec<u16>, AcceptFn, PollFn)> {
         (vec![0x2290, 0x2244, 0x2270], page_ffc0, nova_pro_omni),
         (
             vec![
-                0x220E, 0x2212, 0x2216, 0x2236, 0x2269, 0x226D, 0x2232, 0x2253, 0x230A, 0x2317, 0x2202, 0x22A1, 0x227E, 0x2206, 0x2258, 0x229E, 0x22AD, 0x223A, 0x22A9,
+                0x220E, 0x2212, 0x2216, 0x2236, 0x2269, 0x226D, 0x2232, 0x2253, 0x2264, 0x2298, 0x230A, 0x2317, 0x2202, 0x22A1, 0x227E, 0x2206, 0x2258, 0x229E, 0x22AD, 0x223A, 0x22A9,
                 0x227A, 0x22A4, 0x22A5, 0x220A, 0x22A7, 0x22AB,
             ],
             page_ffc0,
@@ -409,6 +454,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_mouse_level_does_not_jump_against_its_charging() {
+        let k = "steelseries:test-steady";
+        assert_eq!(steady(k, 60, false), 60);
+        // The cable makes the reading jump up: not while it does not charge.
+        assert_eq!(steady(k, 75, false), 60);
+        assert_eq!(steady(k, 55, false), 55);
+        // A big fall once is doubted, twice is believed.
+        assert_eq!(steady(k, 20, false), 55);
+        assert_eq!(steady(k, 22, false), 22);
+        // Charged from a wall plug: the higher level lasts, and is shown.
+        for _ in 0..4 {
+            assert_eq!(steady(k, 95, false), 22);
+        }
+        assert_eq!(steady(k, 95, false), 95);
+        // Charging: it does not fall, and a change of state is taken as read.
+        assert_eq!(steady(k, 30, true), 30);
+        assert_eq!(steady(k, 25, true), 30);
+        assert_eq!(steady(k, 80, false), 80);
+        assert_eq!(sibling(0x1848), Some(0x184A));
+        assert_eq!(sibling(0x184A), Some(0x1848));
+        assert_eq!(sibling(0x1234), None);
+    }
+
+    #[test]
     fn apex_pro_mini_reports() {
         // The owner's: about 95 % in GG, then 80 %, then plugged in.
         assert_eq!(parse_apex(&[0x00, 0x12, 0x13]), Some((90, false)));
@@ -444,6 +513,26 @@ mod tests {
         assert!(s.connected);
         assert_eq!(s.name, "SteelSeries Arctis GameBuds X");
         assert_eq!(s.percent, 12);
+    }
+
+    // 00 B0 and 00 10 (firmware version, asked by SteelSeries GG) replies from an Arctis 7+.
+    #[test]
+    fn arctis_7_plus_levels_and_power_states() {
+        let read = |conn, level, power| decode_nova(0x220E, &[0xB0, conn, level, power, 0x01, 0x64, 0x00]);
+        let s = read(0x03, 0x03, 0x01);
+        assert!(s.connected && s.charging);
+        assert_eq!((s.percent, s.levels), (75, 4));
+        assert!(!read(0x03, 0x03, 0x03).charging); // on battery
+        assert!(!read(0x03, 0x03, 0x02).charging); // on power, not charging
+        let s = decode_nova(0x220E, &[0xB0, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00]);
+        assert!(!s.connected);
+    }
+
+    #[test]
+    fn a_reply_to_another_command_is_not_a_battery_reading() {
+        let version = [0x10, 0x30, 0x2E, 0x30, 0x31, 0x2E, 0x30, 0x31, 0x35];
+        assert!(!echoes(&version, 0xB0, 7));
+        assert!(echoes(&[0xB0, 0x03, 0x03, 0x03, 0x01, 0x64, 0x00], 0xB0, 7));
     }
 
     #[test]

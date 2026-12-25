@@ -1,0 +1,13 @@
+@decimal = ,
+Microphone = Mikrofon
+Mute or unmute = Tysta eller slå på
+Microphone to mute = Mikrofon att stänga av
+Windows default = Windows standard
+Show with the devices = Visa med enheterna
+Volume: hold the key and scroll over the microphone = Volym: håll tangenten och skrolla över mikrofonen
+Microphone on = Mikrofon på
+Muted = Avstängd
+Click to mute or unmute = Klicka för att stänga av eller slå på ljudet
+No microphone selected = Ingen mikrofon vald
+unplugged = frånkopplad
+Your microphone on the taskbar: a click mutes and unmutes it = Din mikrofon i aktivitetsfältet: ett klick tystar den och slår på den

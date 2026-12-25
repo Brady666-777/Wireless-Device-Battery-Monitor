@@ -32,6 +32,14 @@ jobs:
       - name: Unit tests (drivers, settings, removal rules)
         run: cargo test --release --locked --lib --bins
 
+      - name: Tests of the official add-ons
+        shell: pwsh
+        run: |
+          foreach ($addon in 'components', 'microphone', 'music') {
+            cargo test --release --locked --manifest-path "addons/$addon/Cargo.toml" --target-dir target/addons
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
       - name: Documentation tests
         run: cargo test --release --locked --doc
 
@@ -58,7 +66,7 @@ jobs:
           $label = 'v' + ($version -replace '\.0$', '')
           New-Item -ItemType Directory release | Out-Null
           Copy-Item installer/target/release/BatteryHub-Taskbar-Setup.exe "release\BatteryHub-Taskbar-Setup-$label.exe"
-          Copy-Item installer/target/aarch64-pc-windows-msvc/release/BatteryHub-Taskbar-Setup.exe "release\BatteryHub-Taskbar-Setup-$label-arm64.exe"
+          Copy-Item installer/target/aarch64-pc-windows-msvc/release/BatteryHub-Taskbar-Setup.exe "release\BatteryHub-Setup-$label-arm64.exe"
           Get-ChildItem release\*.exe | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } |
               Set-Content release\SHA256SUMS.txt -Encoding ascii
 

@@ -78,7 +78,8 @@ fn poll_c001(ctx: &mut PollContext) {
 fn read(c: &HidColl, pid: u16) -> Option<i32> {
     let d = HidDev::open(c)?;
     if pid == K06S {
-        return d.ask(&[0x55, 0x65, 0x00], K06S_MS, parse_k06s);
+        // `55 10 01` carries the same level in about 70 ms; the `55 10 09 01` report takes 6 to 9 s.
+        return d.ask(&[0x55, 0x10, 0x01], REPLY_MS, parse_status).or_else(|| d.ask(&[0x55, 0x65, 0x00], K06S_MS, parse_k06s));
     }
     d.ask(&[0x55, 0x65, 0x00], REPLY_MS, parse_actions).or_else(|| d.ask(&[0x55, 0x10, 0x01], REPLY_MS, parse_status))
 }
@@ -125,6 +126,15 @@ mod tests {
         assert_eq!(parse_k06s(&[0x55, 0x10, 0x09, 0x01, 0x0D, 0x00]), Some(13));
         assert_eq!(parse_k06s(&[0x55, 0x10, 0x09, 0x01, 0x2C]), Some(44));
         assert_eq!(parse_k06s(&[0x55, 0x10, 0x09, 0x01, 0x00]), None);
+    }
+
+    #[test]
+    fn k06s_status_reply_carries_the_same_level_quickly() {
+        // 36F9:F002 answered `55 10 01` in 64-78 ms with the same 82 the `55 10 09 01` report gave
+        // 7.4 s later.
+        assert_eq!(parse_status(&[0x55, 0x10, 0x01, 0x0B, 0x01, 0x64, 0x4A, 0x52]), Some(82));
+        // Link down: the dongle still answers, but carries no level.
+        assert_eq!(parse_status(&[0x55, 0x10, 0x01, 0x08, 0x00, 0x64, 0x4A, 0x00]), None);
     }
 
     #[test]

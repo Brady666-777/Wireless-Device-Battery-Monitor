@@ -200,7 +200,7 @@ pub fn poll(ctx: &mut PollContext) {
         let Status::Reading(level, charging, cable) = status else { continue };
         let name = hid::product_string(c);
         let name = name.trim();
-        let s = DeviceStatus {
+        let mut s = DeviceStatus {
             key: if vid == VID { format!("mchose:{}", hex4(pid)) } else { format!("mchose:{}:{}", hex4(vid), hex4(pid)) },
             name: if name.is_empty() { "MCHOSE mouse".into() } else { name.to_string() },
             kind: DeviceKind::Mouse,
@@ -211,6 +211,7 @@ pub fn poll(ctx: &mut PollContext) {
             grace_sec: 1800,
             ..Default::default()
         };
+        super::openmouse::mchose::attach_receiver(&mut s, c);
         ctx.add(s, vid, pid);
     }
 }

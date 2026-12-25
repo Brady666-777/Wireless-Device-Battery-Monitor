@@ -1,0 +1,13 @@
+@decimal = .
+Microphone = ไมโครโฟน
+Mute or unmute = ปิดหรือเปิดเสียง
+Microphone to mute = ไมค์ที่จะปิดเสียง
+Windows default = ค่าเริ่มต้นของ Windows
+Show with the devices = แสดงรวมกับอุปกรณ์
+Volume: hold the key and scroll over the microphone = ระดับเสียง: กดปุ่มค้างแล้วเลื่อนเหนือไมโครโฟน
+Microphone on = ไมค์เปิดอยู่
+Muted = ปิดเสียงแล้ว
+Click to mute or unmute = คลิกเพื่อปิดหรือเปิดเสียง
+No microphone selected = ไม่ได้เลือกไมโครโฟน
+unplugged = ถอดออกแล้ว
+Your microphone on the taskbar: a click mutes and unmutes it = ไมโครโฟนของคุณบนแถบงาน: คลิกเพื่อปิดและเปิดเสียง

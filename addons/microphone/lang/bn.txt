@@ -1,0 +1,13 @@
+@decimal = .
+Microphone = মাইক্রোফোন
+Mute or unmute = মিউট বা আনমিউট
+Microphone to mute = মিউট করার মাইক্রোফোন
+Windows default = Windows ডিফল্ট
+Show with the devices = ডিভাইসগুলোর সাথে দেখান
+Volume: hold the key and scroll over the microphone = ভলিউম: কী ধরে রেখে মাইক্রোফোনের উপর স্ক্রল করুন
+Microphone on = মাইক্রোফোন চালু
+Muted = মিউট করা
+Click to mute or unmute = মিউট বা আনমিউট করতে ক্লিক করুন
+No microphone selected = কোনো মাইক্রোফোন নির্বাচিত নেই
+unplugged = সংযোগ বিচ্ছিন্ন
+Your microphone on the taskbar: a click mutes and unmutes it = টাস্কবারে আপনার মাইক্রোফোন: এক ক্লিকে মিউট ও আনমিউট

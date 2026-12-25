@@ -11,7 +11,7 @@
   python scripts/discord_requests.py --selftest
 
 A post is new while it has no tag, or only "New device". Its VID:PID is looked up in the
-"Supported devices" table of README.md as released (git tags):
+"Supported devices" table of DEVICES.md (README.md until 3.0) as released (git tags):
   in the release that was current when it was posted -> "Supported" + reply
   only in a later release                            -> "Added" + "Awaiting confirm" + reply
   anything else                                      -> left as it is, only listed
@@ -135,6 +135,14 @@ def git(*args):
     return subprocess.run(["git", "-C", str(REPO_DIR), *args], capture_output=True, encoding="utf-8", check=True).stdout
 
 
+def device_lists(tag):
+    """The device tables of a release: in DEVICES.md, until 3.0 in the README."""
+    try:
+        return git("show", f"{tag}:DEVICES.md")
+    except subprocess.CalledProcessError:
+        return git("show", f"{tag}:README.md")
+
+
 def load_releases():
     try:
         git("fetch", "--tags", "--quiet")
@@ -144,8 +152,7 @@ def load_releases():
     releases = []
     for line in out.splitlines():
         tag, date = line.split()
-        readme = git("show", f"{tag}:README.md")
-        releases.append((tag, datetime.fromisoformat(date), table_ids(readme, "Supported devices")))
+        releases.append((tag, datetime.fromisoformat(date), table_ids(device_lists(tag), "Supported devices")))
     if not releases:
         sys.exit("Brak tagów wydań w repozytorium.")
     return releases
@@ -217,7 +224,7 @@ def main(argv):
 
     releases = load_releases()
     version = releases[0][0]
-    listed_unsupported = table_ids(git("show", f"{version}:README.md"), "Unsupported devices")
+    listed_unsupported = table_ids(device_lists(version), "Unsupported devices")
     actions = []  # (post id, title, what it does, reply, edits of the post)
     state, now = load_state(), datetime.now(timezone.utc)
     for thread in discord.threads(guild["id"], forum["id"]):
@@ -265,7 +272,7 @@ def main(argv):
                 elif not device:
                     why = "brak jednego VID:PID"
                 elif device in listed_unsupported:
-                    why = f"{device} jest w README jako nieobsługiwane"
+                    why = f"{device} jest na liście jako nieobsługiwane"
                 else:
                     why = f"{device} nie ma na liście obsługiwanych w {version}"
                 print(f"[bez zmian] {title}: {why}")

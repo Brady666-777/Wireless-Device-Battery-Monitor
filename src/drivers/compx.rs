@@ -50,7 +50,7 @@ const fn p(vid: u16, pid: u16, name: &'static str, group: &'static str, cable: b
     Product { vid, pid, name, group, cable }
 }
 
-const PRODUCTS: [Product; 103] = [
+const PRODUCTS: [Product; 111] = [
     // Dark Project Novus, as listed by Joule (github.com/DillanCidral/Joule); not tried on hardware here.
     p(0x3554, 0xFB0A, "Dark Project Novus", "darkproject-novus", false),
     // A receiver MCHOSE's web hub lists for its first A5 mice, also used by other brands (a Kysona
@@ -209,10 +209,21 @@ const PRODUCTS: [Product; 103] = [
     // Not confirmed on these ids either: their owners' reports show the same collections.
     p(0x3710, 0x5504, "Pulsar wireless mouse", "pulsar-5504", false),
     p(0x3738, 0x00B0, "ENDORFY LIV Wireless", "liv", false),
+    p(0x3738, 0x00AE, "ENDORFY LIV Plus Wireless", "liv-plus-00ae", false),
+    p(0x3554, 0xF545, "AJAZZ AJ139 MAX", "f545", false),
+    p(0x3554, 0xFB07, "Dark Project Nexus Ultra", "fb07", false),
     p(0x379A, 0x3308, "HATOR Quasar 3UL", "quasar3ul", false),
     p(0x3554, 0xF520, "Teevo Terra Pro", "f520", false), // #1144, same collections; unconfirmed
     p(0x3554, 0xF548, "GravaStar Mercury M1 Pro", "f548", false), // same collections (#509, Discord)
     p(0x379A, 0x3608, "Stellar wireless mouse", "stellar", false), // same collections (Discord)
+    // AUSDOM CompX mice listed by ausdomhub.com (G06-3950 receiver + cable; G06-3315 / G07T cable,
+    // whose 3554:F5D5 receiver is already listed above; G03 V2 / G06 GT cables sharing 3554:F515
+    // with EWEADN S9Ultra V2, distinguished by USB product string).
+    p(0x3554, 0xFB35, "AUSDOM G06", "ausdom-g06-3950", false),
+    p(0x3554, 0xFB36, "AUSDOM G06", "ausdom-g06-3950", true),
+    p(0x3554, 0xF511, "AUSDOM mouse", "ausdom-f511", true),
+    p(0x3554, 0xF515, "AUSDOM G03 V2", "ausdom-g03-v2-usb", true),
+    p(0x3554, 0xF515, "AUSDOM G06 GT", "ausdom-g06-gt-usb", true),
 ];
 
 pub fn checksum(b: &[u8]) -> u8 {
@@ -365,9 +376,37 @@ fn battery_collection(vid: u16, c: &HidColl) -> bool {
     }
 }
 
+fn matches_f515_name(prod: &Product, name: &str) -> bool {
+    let trimmed = name.trim();
+    match prod.group {
+        "ausdom-g03-v2-usb" => trimmed.eq_ignore_ascii_case("G03 V2") || trimmed.eq_ignore_ascii_case("AUSDOM G03 V2"),
+        "ausdom-g06-gt-usb" => trimmed.eq_ignore_ascii_case("G06 GT") || trimmed.eq_ignore_ascii_case("AUSDOM G06 GT"),
+        _ => trimmed.eq_ignore_ascii_case(prod.name),
+    }
+}
+
 fn product_collection(prod: &Product, c: &HidColl, product_string: impl FnOnce(&HidColl) -> String) -> bool {
-    battery_collection(prod.vid, c)
-        && ((prod.vid, prod.pid) != EWEADN_S9_CABLE || product_string(c).trim().eq_ignore_ascii_case(prod.name))
+    battery_collection(prod.vid, c) && ((prod.vid, prod.pid) != EWEADN_S9_CABLE || matches_f515_name(prod, &product_string(c)))
+}
+
+/// Receivers people use two of at once, each with its own mouse (#1296, #1354): the key their one
+/// entry had before.
+fn one_entry_per_receiver(vid: u16, pid: u16) -> Option<&'static str> {
+    match (vid, pid) {
+        (0x3554, 0xFB52) => Some("compx:vgn-fb52"),
+        (0x373B, 0x1278) => Some("compx:atk8k"),
+        _ => None,
+    }
+}
+
+fn remember_answer(vid: u16, pid: u16, answered: bool) {
+    let mut g = NEXT_TRY.lock().unwrap_or_else(|e| e.into_inner());
+    let m = g.get_or_insert_with(HashMap::new);
+    if answered {
+        m.remove(&(vid, pid));
+    } else {
+        m.insert((vid, pid), Instant::now() + SILENT_QUERY_EVERY);
+    }
 }
 
 pub fn poll(ctx: &mut PollContext) {
@@ -389,16 +428,32 @@ pub fn poll(ctx: &mut PollContext) {
         if !due {
             continue;
         }
-        let reading = colls.iter().find_map(read);
-        {
-            let mut g = NEXT_TRY.lock().unwrap_or_else(|e| e.into_inner());
-            let m = g.get_or_insert_with(HashMap::new);
-            if reading.is_none() {
-                m.insert((vid, pid), Instant::now() + SILENT_QUERY_EVERY);
-            } else {
-                m.remove(&(vid, pid));
+        if let Some(legacy_key) = one_entry_per_receiver(vid, pid) {
+            let mut answered = false;
+            ctx.poll_receivers(vid, pid, legacy_key, |c| battery_collection(vid, c), |c| {
+                let reading = read(c)?;
+                answered = true;
+                let Reading::Power(percent, charging, millivolts) = reading else { return None };
+                Some(DeviceStatus {
+                    name: prod.name.into(),
+                    kind: DeviceKind::Mouse,
+                    via: "2.4 GHz receiver".into(),
+                    percent,
+                    charging,
+                    millivolts,
+                    hw: Some((vid, pid)),
+                    grace_sec: 1800,
+                    ..Default::default()
+                })
+            });
+            remember_answer(vid, pid, answered);
+            if answered {
+                ctx.claim(vid, pid);
             }
+            continue;
         }
+        let reading = colls.iter().find_map(read);
+        remember_answer(vid, pid, reading.is_some());
         let Some(Reading::Power(level, power, mv)) = reading else {
             if reading.is_some() {
                 ctx.claim(vid, pid); // off or asleep: the app keeps the last level
@@ -458,6 +513,17 @@ mod tests {
         assert_eq!(r[16], 0x4A);
         assert!(r[2..16].iter().all(|&b| b == 0));
         assert_eq!(request(CMD_POWER)[16], 0x49);
+    }
+
+    #[test]
+    fn receivers_listed_one_by_one_keep_their_old_key() {
+        for prod in &PRODUCTS {
+            if let Some(legacy) = one_entry_per_receiver(prod.vid, prod.pid) {
+                assert_eq!(key(prod), legacy);
+                assert!(!prod.cable && !level_rises_on_charge(prod));
+                assert_eq!(PRODUCTS.iter().filter(|p| p.group == prod.group).count(), 1);
+            }
+        }
     }
 
     #[test]
@@ -586,6 +652,35 @@ mod tests {
         let frame = [0x08, 0x04, 0, 0, 0, 0x02, 0x64, 0x01, 0x10, 0x59, 0, 0, 0, 0, 0, 0, 0x79];
         let (percent, charging, millivolts) = parse_power(&frame).unwrap();
         assert_eq!((percent, charging, millivolts), (100, true, 4185));
+    }
+
+    #[test]
+    fn ausdom_f515_cables_match_their_own_product_strings() {
+        let g03_v2 = PRODUCTS.iter().find(|p| p.group == "ausdom-g03-v2-usb").unwrap();
+        let g06_gt = PRODUCTS.iter().find(|p| p.group == "ausdom-g06-gt-usb").unwrap();
+        let eweadn = PRODUCTS.iter().find(|p| p.group == "eweadn-s9ultra-v2-usb").unwrap();
+        let coll = HidColl {
+            vid: 0x3554,
+            pid: 0xF515,
+            iface: 1,
+            usage_page: 0xFF02,
+            usage_id: 0x0002,
+            input_len: 17,
+            output_len: 17,
+            ..Default::default()
+        };
+        assert!(product_collection(g03_v2, &coll, |_| "G03 V2".into()));
+        assert!(product_collection(g03_v2, &coll, |_| "AUSDOM G03 V2".into()));
+        assert!(!product_collection(g03_v2, &coll, |_| "G06 GT".into()));
+        assert!(!product_collection(g03_v2, &coll, |_| "EWEADN S9Ultra V2".into()));
+
+        assert!(product_collection(g06_gt, &coll, |_| "G06 GT".into()));
+        assert!(product_collection(g06_gt, &coll, |_| "AUSDOM G06 GT".into()));
+        assert!(!product_collection(g06_gt, &coll, |_| "G03 V2".into()));
+        assert!(!product_collection(g06_gt, &coll, |_| "EWEADN Z7".into()));
+
+        assert!(!product_collection(eweadn, &coll, |_| "G03 V2".into()));
+        assert!(!product_collection(eweadn, &coll, |_| "G06 GT".into()));
     }
 
     #[test]

@@ -39,7 +39,8 @@ use crate::hid::{HidColl, HidDev};
 use crate::util::{Deadline, hex4};
 
 const VID: u16 = 0x1B1C;
-const RECEIVERS: [u16; 8] = [0x0A64, 0x0A62, 0x0A3E, 0x0A3D, 0x0A97, 0x2A08, 0x0A6B, 0x0A42];
+/// 0A73 and 2A0F are later dongles of the HS80 RGB and HS80 MAX (HeadsetControl, battery-hub), not confirmed here.
+const RECEIVERS: [u16; 10] = [0x0A64, 0x0A62, 0x0A3E, 0x0A3D, 0x0A97, 0x2A08, 0x0A6B, 0x0A42, 0x0A73, 0x2A0F];
 const TARGET_RECEIVER: u8 = 0x08;
 const TARGET_HEADSET: u8 = 0x09;
 pub const PROP_BATTERY: u8 = 0x0F;
@@ -50,7 +51,8 @@ const REPLY_MS: u64 = 400;
 #[cfg(test)]
 const HARPOON_PID: u16 = 0x1B5E;
 const SCIMITAR_PID: u16 = 0x2B22;
-const SLIPSTREAM_RECEIVERS: [u16; 3] = [0x2B00, 0x1BDC, 0x1BA6];
+/// 2B07 comes with the K65 PLUS and 1B94 with the Katar Pro (battery-hub, ckb-next).
+const SLIPSTREAM_RECEIVERS: [u16; 5] = [0x2B00, 0x1BDC, 0x1BA6, 0x2B07, 0x1B94];
 
 pub fn request(target: u8, prop: u8) -> [u8; 4] {
     [0x02, target, 0x02, prop]
@@ -136,6 +138,7 @@ pub fn paired_device(product: u16) -> Option<(DeviceKind, &'static str)> {
         0x1B4C => (DeviceKind::Mouse, "Corsair Ironclaw RGB Wireless"),
         0x1B5E => (DeviceKind::Mouse, "Corsair Harpoon RGB Wireless"),
         0x1B98 => (DeviceKind::Mouse, "Corsair Sabre RGB Pro Wireless"),
+        0x1B94 => (DeviceKind::Mouse, "Corsair Katar Pro Wireless"),
         0x1BDE => (DeviceKind::Mouse, "Corsair Katar Elite Wireless"),
         0x1BD8 => (DeviceKind::Mouse, "Corsair Nightsabre Wireless"),
         0x1B6E => (DeviceKind::Keyboard, "Corsair K57 RGB Wireless"),
@@ -182,9 +185,9 @@ fn headset_base(pid: u16) -> DeviceStatus {
         name: match pid {
             0x0A64 => "Corsair Virtuoso XT".into(),
             0x0A42 => "Corsair Virtuoso RGB Wireless".into(),
-            0x0A97 => "Corsair HS80 MAX Wireless".into(),
+            0x0A97 | 0x2A0F => "Corsair HS80 MAX Wireless".into(),
             0x2A08 => "Corsair Void Wireless v2".into(),
-            0x0A6B => "Corsair HS80 RGB Wireless".into(),
+            0x0A6B | 0x0A73 => "Corsair HS80 RGB Wireless".into(),
             _ => "Corsair wireless headset".into(),
         },
         kind: DeviceKind::Headset,
@@ -214,7 +217,16 @@ fn mouse_status(c: &HidColl, product: u32, level: i32, charge: Option<u32>, via:
 }
 
 fn read_slipstream_mouse(d: &HidDev, c: &HidColl, target: u8, receiver: bool) -> Option<DeviceStatus> {
-    let product = if receiver { mouse_get(d, target, PROP_PRODUCT)? } else { SCIMITAR_PID as u32 };
+    let product = if receiver {
+        // These two are sold with one device each, should it not tell its product.
+        mouse_get(d, target, PROP_PRODUCT).or(match c.pid {
+            0x2B07 => Some(0x2B10),
+            0x1B94 => Some(0x1B94),
+            _ => None,
+        })?
+    } else {
+        SCIMITAR_PID as u32
+    };
     if product == 0 || product > 0xFFFF {
         return None;
     }

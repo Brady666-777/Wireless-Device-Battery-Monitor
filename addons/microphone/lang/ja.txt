@@ -1,0 +1,13 @@
+@decimal = .
+Microphone = マイク
+Mute or unmute = ミュート／解除
+Microphone to mute = ミュートするマイク
+Windows default = Windows の既定
+Show with the devices = デバイスと一緒に表示
+Volume: hold the key and scroll over the microphone = 音量：キーを押しながらマイクの上でスクロール
+Microphone on = マイクオン
+Muted = ミュート中
+Click to mute or unmute = クリックでミュート/解除
+No microphone selected = マイクが選択されていません
+unplugged = 未接続
+Your microphone on the taskbar: a click mutes and unmutes it = タスクバーのマイク：クリックでミュートと解除

@@ -7,15 +7,17 @@
 //!   0B 81 00 ...   ->  0A 81 LL 00 ...           byte 17 = charging, 18 = level %, 19 = full
 //!
 //! Byte 3 of a reply is its status (0 = ok). Not tried on hardware here.
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 use crate::device::{DeviceKind, DeviceStatus, PollContext};
 use crate::hid::HidDev;
 
-const ID: (u16, u16) = (0x38A6, 0x28F9);
+/// The Kunlun L5's receiver has the same collection and link reply (#1346), not confirmed.
+const MODELS: [(u16, &str, &str); 2] = [(0x28F9, "aula:x5", "AULA Kunlun X5"), (0x2F1A, "aula:l5", "AULA Kunlun L5")];
+const VID: u16 = 0x38A6;
 
-/// The receiver has given a level: only then is it shown as asleep while the mouse is away.
-static ANSWERED: AtomicBool = AtomicBool::new(false);
+/// The receivers that have given a level: only then are they shown as asleep while the mouse is away.
+static ANSWERED: Mutex<Vec<u16>> = Mutex::new(Vec::new());
 
 /// A successful reply to `command`.
 fn reply(r: &[u8], command: u8) -> bool {
@@ -36,31 +38,40 @@ fn battery(r: &[u8]) -> Option<(i32, bool, bool)> {
 }
 
 pub fn poll(ctx: &mut PollContext) {
-    if ctx.is_claimed(ID.0, ID.1) {
+    for (pid, key, name) in MODELS {
+        poll_model(ctx, pid, key, name);
+    }
+}
+
+fn poll_model(ctx: &mut PollContext, pid: u16, key: &str, name: &str) {
+    if ctx.is_claimed(VID, pid) {
         return;
     }
-    let colls = ctx.find(ID.0, ID.1, |c| c.page() == 0xFFA8 && c.usage() == 0x0002 && c.out_len() >= 64 && c.in_len() >= 64);
+    let colls = ctx.find(VID, pid, |c| c.page() == 0xFFA8 && c.usage() == 0x0002 && c.out_len() >= 64 && c.in_len() >= 64);
     let Some(d) = colls.first().and_then(HidDev::open) else { return };
     let Some(link) = d.ask(&[0x0B, 0xD0], 500, linked) else { return };
     let reading = if link { d.ask(&[0x0B, 0x81], 500, battery) } else { None };
     let base = DeviceStatus {
-        key: "aula:x5".into(),
-        name: "AULA Kunlun X5".into(),
+        key: key.into(),
+        name: name.into(),
         kind: DeviceKind::Mouse,
         via: "2.4 GHz receiver".into(),
-        hw: Some(ID),
+        hw: Some((VID, pid)),
         grace_sec: 1800,
         ..Default::default()
     };
+    let mut answered = ANSWERED.lock().unwrap_or_else(|e| e.into_inner());
     let s = match reading {
         Some((percent, charging, full)) => {
-            ANSWERED.store(true, Ordering::Relaxed);
+            if !answered.contains(&pid) {
+                answered.push(pid);
+            }
             DeviceStatus { percent, charging: charging || full, full, ..base }
         }
-        None if ANSWERED.load(Ordering::Relaxed) => DeviceStatus { asleep: true, ..base },
+        None if answered.contains(&pid) => DeviceStatus { asleep: true, ..base },
         None => return,
     };
-    ctx.add(s, ID.0, ID.1);
+    ctx.add(s, VID, pid);
 }
 
 #[cfg(test)]

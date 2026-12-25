@@ -12,7 +12,7 @@
 //!   B4       battery: reply [16] = level %. No charging flag is known for this family.
 //!   0E       mouse info: reply [16..17] = 67 33 (VID), [18..19] = the mouse's PID (little endian)
 //!   0F       probe: after a failed command the dongle stays silent until a 0F gets through, so it
-//!            is sent only after a failure (sending it every poll keeps the mouse awake).
+//!            is sent only after a failure or "asleep" (sending it every poll keeps the mouse awake).
 //!
 //! Only these reads are sent; no write, reset or re-pair command.
 use std::collections::HashMap;
@@ -92,11 +92,12 @@ static NAMES: Mutex<Option<HashMap<String, &'static str>>> = Mutex::new(None);
 fn read(c: &HidColl) -> Option<(Battery, Option<&'static str>)> {
     let d = HidDev::open_feature_only(c)?;
     let mut b = command(&d, CMD_BATTERY, 0x00).and_then(|r| parse_battery(&r));
-    if b.is_none() {
-        // Unexpected status or no answer: probe the dongle and the mouse once, then retry.
+    if !matches!(b, Some(Battery::Level(_))) {
+        // After "asleep" too: the dongle repeats it for a mouse that is awake again until a probe gets
+        // through (an OP1 4k v2's owner had to open Endgame's app to get the level back).
         let _ = command(&d, CMD_PROBE, 0x01);
         let _ = command(&d, CMD_PROBE, 0x0F);
-        b = command(&d, CMD_BATTERY, 0x00).and_then(|r| parse_battery(&r));
+        b = command(&d, CMD_BATTERY, 0x00).and_then(|r| parse_battery(&r)).or(b);
     }
     let b = b?;
     let name = match b {

@@ -1,0 +1,13 @@
+@decimal = ,
+Microphone = Microphone
+Mute or unmute = Couper ou rétablir
+Microphone to mute = Micro à couper
+Windows default = Par défaut de Windows
+Show with the devices = Afficher avec les appareils
+Volume: hold the key and scroll over the microphone = Volume : maintenez la touche et faites défiler sur le micro
+Microphone on = Micro activé
+Muted = Coupé
+Click to mute or unmute = Cliquer pour couper ou réactiver
+No microphone selected = Aucun micro sélectionné
+unplugged = débranché
+Your microphone on the taskbar: a click mutes and unmutes it = Votre micro dans la barre des tâches : un clic le coupe et le rétablit

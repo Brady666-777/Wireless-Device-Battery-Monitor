@@ -22,8 +22,8 @@ use crate::util::{Deadline, hex4};
 
 const VID: u16 = 0x1EA7;
 /// 32C2:0064: another "2.4G Mouse" dongle with the same collection (the original C++ BatteryHub 1.1.3,
-/// from a request; not tried on hardware).
-const DONGLES: [(u16, u16); 3] = [(VID, 0x0066), (VID, 0x0064), (0x32C2, 0x0064)];
+/// from a request; not tried on hardware), and 32C2:0066, sold with other brands' mice (#1258).
+const DONGLES: [(u16, u16); 4] = [(VID, 0x0066), (VID, 0x0064), (0x32C2, 0x0064), (0x32C2, 0x0066)];
 const REPORT: u8 = 0xB5;
 const REQUEST: [u8; 8] = [REPORT, 0x05, 0, 0, 0, 0, 0, 0];
 const WAIT_MS: u64 = 1200;
@@ -74,7 +74,7 @@ pub fn poll(ctx: &mut PollContext) {
         ctx.add(
             DeviceStatus {
                 key: format!("raigor:{}:{}", hex4(vid), hex4(pid)),
-                name: "Fantech Raigor".into(),
+                name: if vid == VID { "Fantech Raigor" } else { "2.4 GHz mouse" }.into(),
                 kind: DeviceKind::Mouse,
                 via: "2.4 GHz receiver".into(),
                 hw: Some((vid, pid)),

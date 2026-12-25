@@ -4,6 +4,12 @@
 // `original_name` is the file name of a package with one program (None: the package has several).
 #[allow(dead_code)]
 pub fn embed(res_dir: &std::path::Path, description: &str, original_name: Option<&str>) {
+    embed_for(res_dir, description, original_name, &[]);
+}
+
+/// The same for the binaries `bins` only (all of the package when empty).
+#[allow(dead_code)]
+pub fn embed_for(res_dir: &std::path::Path, description: &str, original_name: Option<&str>, bins: &[&str]) {
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let ico = res_dir.join("batteryhub.ico");
     let manifest = res_dir.join("app.manifest");
@@ -52,7 +58,11 @@ END
         ico = esc(&ico),
         manifest = esc(&manifest),
     );
-    let rc_path = out.join("batteryhub.rc");
+    let rc_path = out.join(format!("batteryhub{}.rc", bins.first().copied().unwrap_or("")));
     std::fs::write(&rc_path, rc).unwrap();
-    embed_resource::compile(&rc_path, embed_resource::NONE).manifest_required().unwrap();
+    if bins.is_empty() {
+        embed_resource::compile(&rc_path, embed_resource::NONE).manifest_required().unwrap();
+    } else {
+        embed_resource::compile_for(&rc_path, bins, embed_resource::NONE).manifest_required().unwrap();
+    }
 }

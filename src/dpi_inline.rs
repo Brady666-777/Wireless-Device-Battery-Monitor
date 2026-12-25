@@ -26,6 +26,12 @@ const ES_NUMBER: u32 = 0x2000;
 const WA_ACTIVE: usize = 1;
 const WA_CLICKACTIVE: usize = 2;
 
+#[derive(Clone, Copy)]
+pub enum Target {
+    Chip(usize),
+    Profile { token: u8, count: usize },
+}
+
 struct Editor {
     hwnd: HWND,
     edit: HWND,
@@ -36,7 +42,7 @@ struct Editor {
     active: bool,
     vid: u16,
     pid: u16,
-    slot: usize,
+    target: Target,
     key: String,
     fonts: Fonts,
     bg_brush: HBRUSH,
@@ -69,9 +75,9 @@ pub fn is_open() -> bool {
     wnd().is_some_and(|h| unsafe { IsWindow(Some(h)).as_bool() })
 }
 
-/// Opens the editor over `anchor` (the chip, in screen pixels) for stage `slot`.
+/// Opens the editor over `anchor` (the chip, in screen pixels) for the selected target.
 #[allow(clippy::too_many_arguments)]
-pub fn open(owner: HWND, msg: u32, vid: u16, pid: u16, slot: usize, value: u16, key: String, anchor: RECT) {
+pub fn open(owner: HWND, msg: u32, vid: u16, pid: u16, target: Target, value: u16, key: String, anchor: RECT) {
     unsafe {
         close();
         if wnd().is_some() {
@@ -155,7 +161,7 @@ pub fn open(owner: HWND, msg: u32, vid: u16, pid: u16, slot: usize, value: u16, 
             active: false,
             vid,
             pid,
-            slot,
+            target,
             key,
             fonts,
             bg_brush: CreateSolidBrush(theme.card),
@@ -199,11 +205,18 @@ impl Editor {
             self.bad();
             return false;
         }
-        let (vid, pid, slot, key) = (self.vid, self.pid, self.slot, self.key.clone());
+        let (vid, pid, target, key) = (self.vid, self.pid, self.target, self.key.clone());
         crate::window_results::spawn(self.owner, self.msg, move || {
-            let dpi = if vid == 0x046D { crate::drivers::logitech::set_dpi(&key, v) } else { crate::drivers::razer::set_dpi_value(vid, pid, slot, v) };
+            let dpi = match target {
+                Target::Profile { token, count } => {
+                    let change = crate::drivers::razer::DpiDashboardChange::SetValue { token, value: v };
+                    crate::drivers::mouse::change_dpi(&key, (vid, pid), count, change)
+                }
+                Target::Chip(_) if vid == 0x046D => crate::drivers::logitech::set_dpi(&key, v),
+                Target::Chip(slot) => crate::drivers::razer::set_dpi_value(vid, pid, slot, v),
+            };
             crate::drivers::razer::BUSY.store(false, std::sync::atomic::Ordering::Relaxed);
-            (key, dpi)
+            (key, (vid, pid), dpi)
         });
         true
     }

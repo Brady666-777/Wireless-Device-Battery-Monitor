@@ -33,8 +33,10 @@ use crate::util::{hex4, sleep_ms};
 
 const STATUS_COMMAND: u8 = 0xF7;
 
-/// (vid << 16) | pid of every receiver the web driver reads with this protocol (BatteryTray's list).
+/// (vid << 16) | pid of every receiver the web driver reads with this protocol (BatteryTray's list),
+/// and the CHERRY MX8.2 TMR's 046A:012F, asked and answered on the keyboard in #1350.
 const RECEIVERS: &[u32] = &[
+    0x046A012F,
     0x0DB0197E, 0x0DB08E9A, 0x145F0376, 0x145F038D, 0x14A5C045, 0x25AA2008, 0x25AA4008, 0x25AA4018, 0x31514011, 0x31514014, 0x31514017, 0x31514021, 0x31514027,
     0x3151402D, 0x31514038, 0x31515006, 0x31515007, 0x31515008, 0x31515020, 0x31515026, 0x3151502B, 0x31515031, 0x31515037, 0x31515038, 0x3151503D, 0x3151503F,
     0x31515040, 0x31515042, 0x31515045, 0x3151504B, 0x3151504E, 0x31515050, 0x31515052, 0x31515055, 0x3151505A, 0x342DE3E0, 0x342DE3E1, 0x342DE3E2, 0x342DE3E6,

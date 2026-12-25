@@ -22,7 +22,8 @@ use windows::Storage::Streams::DataReader;
 use windows::Win32::Devices::Bluetooth::{AF_BTH, BTHPROTO_RFCOMM, SOCKADDR_BTH};
 use windows::Win32::Devices::Properties::DEVPKEY_Device_FriendlyName;
 use windows::Win32::Networking::WinSock::{
-    SEND_RECV_FLAGS, SO_RCVTIMEO, SO_SNDTIMEO, SOCK_STREAM, SOCKET, SOL_SOCKET, WSADATA, WSAStartup, closesocket, connect, recv, send, setsockopt, socket,
+    FD_SET, SEND_RECV_FLAGS, SO_RCVTIMEO, SO_SNDTIMEO, SOCK_STREAM, SOCKET, SOL_SOCKET, TIMEVAL, WSADATA, WSAGetLastError, WSAStartup, closesocket, connect, recv, select, send,
+    setsockopt, socket,
 };
 use windows::core::{GUID, Ref};
 
@@ -54,16 +55,21 @@ impl Drop for Socket {
 impl Socket {
     /// An RFCOMM connection to the service `service` of the device at `addr`.
     pub(super) fn connect(addr: u64, service: u128) -> Option<Self> {
+        Self::try_connect(addr, service).ok()
+    }
+
+    /// The same, with the Winsock error that stopped it.
+    pub(super) fn try_connect(addr: u64, service: u128) -> Result<Self, i32> {
+        let error = || unsafe { WSAGetLastError() }.0;
         static STARTED: OnceLock<bool> = OnceLock::new();
         if !*STARTED.get_or_init(|| unsafe { WSAStartup(0x0202, &mut WSADATA::default()) } == 0) {
-            return None;
+            return Err(error());
         }
-        let s = Socket(unsafe { socket(AF_BTH as i32, SOCK_STREAM, BTHPROTO_RFCOMM as i32) }.ok()?);
+        let s = Socket(unsafe { socket(AF_BTH as i32, SOCK_STREAM, BTHPROTO_RFCOMM as i32) }.map_err(|_| error())?);
         s.timeout(SO_SNDTIMEO, SOCKET_MS);
         // Port 0: Windows looks the channel up in the device's service records by this id.
         let to = SOCKADDR_BTH { addressFamily: AF_BTH, btAddr: addr, serviceClassId: GUID::from_u128(service), port: 0 };
-        let connected = unsafe { connect(s.0, (&raw const to).cast(), size_of::<SOCKADDR_BTH>() as i32) } == 0;
-        connected.then_some(s)
+        if unsafe { connect(s.0, (&raw const to).cast(), size_of::<SOCKADDR_BTH>() as i32) } == 0 { Ok(s) } else { Err(error()) }
     }
 
     fn timeout(&self, which: i32, ms: u32) {
@@ -71,15 +77,43 @@ impl Socket {
     }
 
     pub(super) fn send(&self, data: &[u8]) -> bool {
-        unsafe { send(self.0, data, SEND_RECV_FLAGS(0)) == data.len() as i32 }
+        self.send_result(data).is_ok()
+    }
+
+    pub(super) fn send_result(&self, data: &[u8]) -> Result<(), i32> {
+        let n = unsafe { send(self.0, data, SEND_RECV_FLAGS(0)) };
+        if n < 0 {
+            Err(unsafe { WSAGetLastError() }.0)
+        } else if n as usize != data.len() {
+            Err(0)
+        } else {
+            Ok(())
+        }
     }
 
     /// The next bytes, waiting at most `ms`; None when the time is up or the link closed.
     pub(super) fn recv(&self, ms: u32) -> Option<Vec<u8>> {
+        self.recv_result(ms).ok()
+    }
+
+    pub(super) fn recv_result(&self, ms: u32) -> Result<Vec<u8>, i32> {
         self.timeout(SO_RCVTIMEO, ms.max(1)); // 0 would wait for ever
         let mut chunk = [0u8; 512];
         let n = unsafe { recv(self.0, &mut chunk, SEND_RECV_FLAGS(0)) };
-        (n > 0).then(|| chunk[..n as usize].to_vec())
+        if n < 0 {
+            Err(unsafe { WSAGetLastError() }.0)
+        } else if n == 0 {
+            Err(0)
+        } else {
+            Ok(chunk[..n as usize].to_vec())
+        }
+    }
+
+    /// recv() has something to say at once: bytes have arrived, or the link has closed.
+    pub(super) fn waiting(&self) -> bool {
+        let mut set = FD_SET { fd_count: 1, ..Default::default() };
+        set.fd_array[0] = self.0;
+        unsafe { select(0, Some(&mut set), None, None, Some(&TIMEVAL::default())) > 0 }
     }
 
     /// Collects bytes for at most `ms`, until `parse` finds its answer in all that has arrived.
@@ -132,7 +166,7 @@ fn service_node(id: &str) -> Option<(u64, u128, bool)> {
     Some((addr, u128::from_str_radix(&uuid, 16).ok()?, id.contains("_VID&0002054C_")))
 }
 
-fn connected() -> Vec<Device> {
+pub(super) fn connected() -> Vec<Device> {
     if !super::bluetooth::any_connected() {
         return Vec::new();
     }
@@ -401,9 +435,13 @@ pub fn poll(ctx: &mut PollContext) {
         if ctx.out.iter().any(|o| o.key.ends_with(&address)) {
             continue; // already read by its own driver (moto_buds.rs, baseus.rs)
         }
+        let sony = (sony_mdr::MODEL.matches)(&d);
         let (read, device) = (m.read, d.clone());
         if let Some(r) = cached(&address, m.every, m.keep, true, move || read(&device)) {
-            ctx.out.push(status(&d.container, d.name, m.kind, r));
+            let mut s = status(&d.container, d.name, m.kind, r);
+            s.sony = sony;
+            s.noise = sony_mdr::owner::caps(&s.key);
+            ctx.out.push(s);
         }
     }
 }

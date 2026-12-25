@@ -1,4 +1,4 @@
-//! Battery levels of the last 7 days, per device: the hover card's chart (last 24 hours), the
+//! Battery levels of the last 30 days, per device: the hover card's chart (last 24 hours), the
 //! dashboard and the statistics.
 //!
 //! Only real readings are stored. A reading is stored when the level or the charging state
@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// How long points are kept.
-pub const KEEP_SECS: u64 = 7 * 24 * 3600;
+pub const KEEP_SECS: u64 = 30 * 24 * 3600;
 /// An unchanged level is stored again after this long.
 pub const STEP_SECS: u64 = 600;
 /// The device was charging (on power) at this reading.
@@ -134,8 +134,8 @@ impl History {
         }
     }
 
-    /// Drops points older than 7 days and devices left without points. The newest point before
-    /// the cut stays while the stretch goes on, so the level at the start of the 7 days is known.
+    /// Drops points older than 30 days and devices left without points. The newest point before
+    /// the cut stays while the stretch goes on, so the level at the start of the 30 days is known.
     /// True if anything went.
     pub fn prune(&mut self, now: u64) -> bool {
         let from = now.saturating_sub(KEEP_SECS);

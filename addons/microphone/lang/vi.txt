@@ -1,0 +1,13 @@
+@decimal = ,
+Microphone = Micrô
+Mute or unmute = Tắt hoặc bật tiếng
+Microphone to mute = Micro cần tắt tiếng
+Windows default = Mặc định của Windows
+Show with the devices = Hiện cùng các thiết bị
+Volume: hold the key and scroll over the microphone = Âm lượng: giữ phím và cuộn trên micrô
+Microphone on = Micro đang bật
+Muted = Đã tắt tiếng
+Click to mute or unmute = Nhấp để tắt hoặc bật tiếng
+No microphone selected = Chưa chọn micrô
+unplugged = đã rút
+Your microphone on the taskbar: a click mutes and unmutes it = Micrô của bạn trên thanh tác vụ: bấm để tắt và bật tiếng

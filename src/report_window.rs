@@ -6,15 +6,13 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 
 use windows::Win32::Foundation::COLORREF;
-use windows::Win32::Foundation::{GlobalFree, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     COLOR_BTNFACE, COLOR_WINDOW, COLOR_WINDOWTEXT, CreateFontIndirectW, CreateSolidBrush, DeleteObject, FillRect, GetMonitorInfoW, GetSysColor,
     GetSysColorBrush, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, SetBkColor, SetTextColor,
 };
-use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
 use windows::Win32::UI::Controls::SetWindowTheme;
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
@@ -56,7 +54,6 @@ const CB_SETCURSEL: u32 = 0x14E;
 const EM_LIMITTEXT: u32 = 0xC5;
 const CBN_SELCHANGE: u32 = 1;
 const EN_CHANGE: u32 = 0x300;
-const CF_UNICODETEXT: u32 = 13;
 
 const MODEL_MAX: usize = 80;
 const NOTES_MAX: usize = 500;
@@ -70,6 +67,19 @@ const LOG_BYTES: usize = 200 * 1024;
 const DARK_BG: u32 = 0x00202020;
 const DARK_CTL: u32 = 0x002B2B2B;
 const DARK_TEXT: u32 = 0x00F0F0F0;
+
+/// The colours of the settings page the form is drawn in (COLORREF values).
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Skin {
+    pub dark: bool,
+    pub bg: u32,
+    pub field: u32,
+    pub stroke: u32,
+    pub text: u32,
+    pub dim: u32,
+    pub accent: u32,
+    pub on_accent: u32,
+}
 
 #[derive(Default)]
 struct State {
@@ -89,6 +99,242 @@ thread_local! {
     /// The window is the feedback form, not the device request.
     static FEEDBACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static STATE: RefCell<State> = RefCell::new(State::default());
+    /// Drawn inside another window (the settings) instead of on its own: the window, the place
+    /// in it and the scale the form fits there at.
+    static EMBED: std::cell::Cell<Option<(isize, [i32; 4], bool, Skin)>> = const { std::cell::Cell::new(None) };
+    static EMBED_DPI: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+fn register() {
+    unsafe {
+        thread_local!(static REGISTERED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+        if !REGISTERED.with(|r| r.replace(true)) {
+            let hinst = GetModuleHandleW(None).unwrap_or_default();
+            let wc = WNDCLASSEXW {
+                cbSize: size_of::<WNDCLASSEXW>() as u32,
+                lpfnWndProc: Some(proc_),
+                hInstance: hinst.into(),
+                hIcon: LoadIconW(Some(hinst.into()), PCWSTR(std::ptr::without_provenance(1)) /* MAKEINTRESOURCE(1) */).unwrap_or_default(),
+                hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+                hbrBackground: GetSysColorBrush(COLOR_WINDOW),
+                lpszClassName: CLASS,
+                ..Default::default()
+            };
+            RegisterClassExW(&wc);
+        }
+    }
+}
+
+/// Shows the device request (`false`) or the feedback form (`true`) inside `parent`, at `want`'s
+/// client rectangle; `None` takes it away. Called after every paint of the parent.
+pub fn embed(parent: HWND, want: Option<(RECT, bool, Skin)>) {
+    let want = want.map(|(r, feedback, skin)| (parent.0 as isize, [r.left, r.top, r.right - r.left, r.bottom - r.top], feedback, skin));
+    if EMBED.with(|e| e.get()) == want {
+        return;
+    }
+    let open = wnd();
+    if !open.is_invalid() {
+        unsafe {
+            let _ = DestroyWindow(open);
+        }
+    }
+    EMBED.with(|e| e.set(want));
+    let Some((_, [x, y, w, h], feedback, _)) = want else { return };
+    register();
+    let dpi = unsafe { GetDpiForWindow(parent) }.max(96);
+    // The form is 584 x 600 units: smaller where the settings have less room.
+    EMBED_DPI.with(|d| d.set(dpi.min((w.max(1) as u32) * 96 / 584).min((h.max(1) as u32) * 96 / 600).max(48)));
+    FEEDBACK.with(|f| f.set(feedback));
+    unsafe {
+        let hinst = GetModuleHandleW(None).unwrap_or_default();
+        // Layered, so that the form fades in like the pages of the settings do.
+        if let Ok(form) = CreateWindowExW(WS_EX_CONTROLPARENT | WS_EX_LAYERED, CLASS, w!(""), WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, x, y, w, h, Some(parent), None, Some(hinst.into()), None) {
+            FADE_FROM.with(|f| f.set(Some(std::time::Instant::now())));
+            let _ = windows::Win32::UI::WindowsAndMessaging::SetLayeredWindowAttributes(form, COLORREF(0), 0, windows::Win32::UI::WindowsAndMessaging::LWA_ALPHA);
+            SetTimer(Some(form), FADE_TIMER, 15, Some(fade_in));
+        }
+    }
+}
+
+const FADE_TIMER: usize = 0xFADE;
+
+thread_local! {
+    static FADE_FROM: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
+unsafe extern "system" fn fade_in(form: HWND, _: u32, id: usize, _: u32) {
+    let p = FADE_FROM.with(|f| f.get()).map_or(1.0, |at| (at.elapsed().as_secs_f32() / 0.18).min(1.0));
+    unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::SetLayeredWindowAttributes(form, COLORREF(0), (p * 255.0) as u8, windows::Win32::UI::WindowsAndMessaging::LWA_ALPHA);
+        if p >= 1.0 {
+            let _ = KillTimer(Some(form), id);
+            // Opaque again as an ordinary window: its children draw as always.
+            let style = GetWindowLongW(form, GWL_EXSTYLE) & !(WS_EX_LAYERED.0 as i32);
+            SetWindowLongW(form, GWL_EXSTYLE, style);
+            use windows::Win32::Graphics::Gdi::{RDW_ALLCHILDREN, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow};
+            let _ = RedrawWindow(Some(form), None, None, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+        }
+    }
+}
+
+fn embedded() -> bool {
+    skin().is_some()
+}
+
+fn skin() -> Option<Skin> {
+    EMBED.with(|e| e.get()).map(|e| e.3)
+}
+
+/// The form as a page of the settings: the same fields and buttons as the rest of the dashboard.
+fn create_embedded() {
+    const L: i32 = 12;
+    const W: i32 = 560;
+    let none = WINDOW_EX_STYLE(0);
+    let tab = WS_TABSTOP.0;
+    let button = 0xB | tab; // BS_OWNERDRAW
+    let combo = CBS_DROPDOWNLIST | 0x210 | WS_VSCROLL.0 | tab; // owner-drawn rows with strings
+    let label = |text: &str, y: i32| {
+        add(w!("STATIC"), text, 0, -1, L, y, W, 20, none);
+    };
+    let field = |id: i32, y: i32, h: i32, style: u32, max: usize| {
+        let c = add(w!("EDIT"), "", style | tab, id, L + 12, y + 8, W - 24, h - 16, none);
+        send(c, EM_LIMITTEXT, max, 0);
+    };
+    let list = |id: i32, y: i32, drop: i32| {
+        let c = add(w!("COMBOBOX"), "", combo, id, L + 6, y + 4, W - 12, drop, none);
+        let px = |v: i32| STATE.with(|s| scale(v, s.borrow().dpi)) as isize;
+        send(c, 0x153, usize::MAX, px(26)); // CB_SETITEMHEIGHT
+        send(c, 0x153, 0, px(28));
+        c
+    };
+    let multi = ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN;
+    if feedback() {
+        add(w!("STATIC"), &tr("Tell us what went wrong or what could be better. The report needs your description and the program's log: they are what lets us find the cause."), 0, -2, L, 0, W, 44, none);
+        label(&trf("What happened? (required, at least {n} characters)", &[("n", &FEEDBACK_MIN.to_string())]), 54);
+        field(IDC_NOTES, 80, 150, multi, FEEDBACK_MAX);
+        label(&tr("Your name or GitHub name (optional)"), 248);
+        field(IDC_NAME, 274, 38, ES_AUTOHSCROLL, NAME_MAX);
+        add(w!("STATIC"), "", 0, IDC_LOG, L, 328, W, 36, none);
+        add(w!("BUTTON"), &tr("Send"), button, IDC_SEND, L, 374, 150, 38, none);
+        add(w!("BUTTON"), &tr("Open the log"), button, IDC_COPY, L + 162, 374, 190, 38, none);
+        add(w!("STATIC"), "", 0, IDC_STATUS, L, 428, W, 100, none);
+        let log = crate::applog::tail(LOG_BYTES);
+        set_text(
+            IDC_LOG,
+            &if log.is_empty() {
+                tr("There is no log yet: BatteryHub has not written anything. Use it for a moment and try again.")
+            } else {
+                trf("Log attached: {kb} KB, {lines} lines.", &[("kb", &(log.len() / 1024 + 1).to_string()), ("lines", &log.lines().count().to_string())])
+            },
+        );
+    } else {
+        add(w!("STATIC"), &tr("Is one of your devices not shown? Pick it below. Send copies what is shown here and opens the device-requests forum on BatteryHub's Discord: make a new post for the device and paste it there."), 0, -2, L, 0, W, 58, none);
+        label(&tr("Device"), 66);
+        let dev = list(IDC_DEVICE, 92, 340);
+        send(dev, CB_ADDSTRING, 0, HSTRING::from(tr("Scanning devices...")).as_ptr() as isize);
+        send(dev, CB_SETCURSEL, 0, 0);
+        enable(IDC_DEVICE, false);
+        label(&tr("Device name (as it's sold)"), 144);
+        field(IDC_MODEL, 170, 38, ES_AUTOHSCROLL, MODEL_MAX);
+        label(&tr("Type"), 222);
+        let ty = list(IDC_TYPE, 248, 260);
+        for t in TYPE_LABELS {
+            send(ty, CB_ADDSTRING, 0, HSTRING::from(tr(t)).as_ptr() as isize);
+        }
+        send(ty, CB_SETCURSEL, TYPES.len() - 1, 0);
+        label(&tr("Your name (optional, shown in the request)"), 300);
+        field(IDC_NAME, 326, 38, ES_AUTOHSCROLL, NAME_MAX);
+        label(&tr("Anything else we should know? (optional)"), 378);
+        field(IDC_NOTES, 404, 72, multi, NOTES_MAX);
+        add(w!("BUTTON"), &tr("Send"), button, IDC_SEND, L, 490, 150, 38, none);
+        add(w!("BUTTON"), &tr("Copy full report"), button, IDC_COPY, L + 162, 490, 250, 38, none);
+        add(w!("STATIC"), &tr("Scanning your devices..."), 0, IDC_STATUS, L, 536, W, 64, none);
+    }
+    enable(IDC_SEND, false);
+}
+
+/// The rounded boxes the fields and lists lie in.
+fn paint_fields(h: HWND, dc: HDC, k: Skin) {
+    use windows::Win32::Graphics::Gdi::{CreatePen, PS_SOLID, RoundRect, SelectObject};
+    let dpi = STATE.with(|s| s.borrow().dpi);
+    for id in [IDC_DEVICE, IDC_MODEL, IDC_TYPE, IDC_NAME, IDC_NOTES] {
+        let c = item(id);
+        if c.is_invalid() {
+            continue;
+        }
+        let mut r = RECT::default();
+        unsafe {
+            let _ = GetWindowRect(c, &mut r);
+            let mut pts = [POINT { x: r.left, y: r.top }, POINT { x: r.right, y: r.bottom }];
+            windows::Win32::Graphics::Gdi::MapWindowPoints(None, Some(h), &mut pts);
+            let list = matches!(id, IDC_DEVICE | IDC_TYPE);
+            let (dx, dy) = if list { (scale(6, dpi), scale(4, dpi)) } else { (scale(12, dpi), scale(8, dpi)) };
+            let brush = CreateSolidBrush(COLORREF(k.field));
+            let pen = CreatePen(PS_SOLID, 1, COLORREF(k.stroke));
+            let old = (SelectObject(dc, brush.into()), SelectObject(dc, pen.into()));
+            let _ = RoundRect(dc, pts[0].x - dx, pts[0].y - dy, pts[1].x + dx, pts[1].y + dy, scale(16, dpi), scale(16, dpi));
+            SelectObject(dc, old.0);
+            SelectObject(dc, old.1);
+            let _ = DeleteObject(brush.into());
+            let _ = DeleteObject(pen.into());
+        }
+    }
+}
+
+/// An owner-drawn button or list row of the embedded form.
+fn draw_item(d: &windows::Win32::UI::Controls::DRAWITEMSTRUCT, k: Skin) {
+    use windows::Win32::Graphics::Gdi::{self as gdi, SelectObject};
+    let dpi = STATE.with(|s| s.borrow().dpi);
+    let id = d.CtlID as i32;
+    let list = matches!(id, IDC_DEVICE | IDC_TYPE);
+    let off = d.itemState.0 & 0x4 != 0; // ODS_DISABLED
+    let picked = d.itemState.0 & 0x1 != 0 && d.itemState.0 & 0x1000 == 0; // ODS_SELECTED, not ODS_COMBOBOXEDIT
+    let primary = id == IDC_SEND;
+    let (fill, color) = if list {
+        (if picked { k.accent } else { k.field }, if picked { k.on_accent } else if off { k.dim } else { k.text })
+    } else if primary && !off {
+        (k.accent, k.on_accent)
+    } else {
+        (k.field, if off { k.dim } else { k.text })
+    };
+    let dc = d.hDC;
+    let mut r = d.rcItem;
+    unsafe {
+        let back = CreateSolidBrush(COLORREF(if list { fill } else { k.bg }));
+        FillRect(dc, &r, back);
+        let _ = DeleteObject(back.into());
+        let text = if list {
+            if d.itemID == u32::MAX {
+                return;
+            }
+            let n = send(d.hwndItem, 0x149, d.itemID as usize, 0).max(0) as usize; // CB_GETLBTEXTLEN
+            let mut buf = vec![0u16; n + 1];
+            send(d.hwndItem, 0x148, d.itemID as usize, buf.as_mut_ptr() as isize); // CB_GETLBTEXT
+            buf.truncate(n);
+            r.left += scale(6, dpi);
+            buf
+        } else {
+            let brush = CreateSolidBrush(COLORREF(fill));
+            let pen = gdi::CreatePen(gdi::PS_SOLID, 1, COLORREF(if primary && !off { fill } else { k.stroke }));
+            let old = (SelectObject(dc, brush.into()), SelectObject(dc, pen.into()));
+            let _ = gdi::RoundRect(dc, r.left, r.top, r.right, r.bottom, scale(16, dpi), scale(16, dpi));
+            SelectObject(dc, old.0);
+            SelectObject(dc, old.1);
+            let _ = DeleteObject(brush.into());
+            let _ = DeleteObject(pen.into());
+            let mut buf = vec![0u16; GetWindowTextLengthW(d.hwndItem).max(0) as usize + 1];
+            let n = GetWindowTextW(d.hwndItem, &mut buf).max(0) as usize;
+            buf.truncate(n);
+            buf
+        };
+        let mut text = text;
+        gdi::SetBkMode(dc, gdi::TRANSPARENT);
+        SetTextColor(dc, COLORREF(color));
+        let font = STATE.with(|s| s.borrow().font);
+        let old = SelectObject(dc, font.into());
+        gdi::DrawTextW(dc, &mut text, &mut r, gdi::DT_SINGLELINE | gdi::DT_VCENTER | gdi::DT_END_ELLIPSIS | gdi::DT_NOPREFIX | if list { gdi::DT_LEFT } else { gdi::DT_CENTER });
+        SelectObject(dc, old);
+    }
 }
 
 fn wnd() -> HWND {
@@ -118,20 +364,7 @@ fn open(feedback: bool) {
             return;
         }
         let hinst = GetModuleHandleW(None).unwrap_or_default();
-        thread_local!(static REGISTERED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
-        if !REGISTERED.with(|r| r.replace(true)) {
-            let wc = WNDCLASSEXW {
-                cbSize: size_of::<WNDCLASSEXW>() as u32,
-                lpfnWndProc: Some(proc_),
-                hInstance: hinst.into(),
-                hIcon: LoadIconW(Some(hinst.into()), PCWSTR(std::ptr::without_provenance(1)) /* MAKEINTRESOURCE(1) */).unwrap_or_default(),
-                hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-                hbrBackground: GetSysColorBrush(COLOR_WINDOW),
-                lpszClassName: CLASS,
-                ..Default::default()
-            };
-            RegisterClassExW(&wc);
-        }
+        register();
         // Client area 460 x 590 at the DPI of the monitor with the cursor, centred on it.
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
@@ -240,6 +473,11 @@ fn add(class: PCWSTR, text: &str, style: u32, id: i32, x: i32, y: i32, w: i32, h
 
 fn make_font(dpi: u32) -> HFONT {
     unsafe {
+        if embedded() {
+            let mut lf = windows::Win32::Graphics::Gdi::LOGFONTW { lfHeight: -scale(14, dpi), lfWeight: 400, ..Default::default() };
+            crate::ui::fill_wide(&mut lf.lfFaceName, "Segoe UI");
+            return CreateFontIndirectW(&lf);
+        }
         let mut ncm = NONCLIENTMETRICSW { cbSize: size_of::<NONCLIENTMETRICSW>() as u32, ..Default::default() };
         let _ = windows::Win32::UI::HiDpi::SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS.0, ncm.cbSize, Some(&mut ncm as *mut _ as *mut c_void), 0, dpi);
         CreateFontIndirectW(&ncm.lfMessageFont)
@@ -247,6 +485,9 @@ fn make_font(dpi: u32) -> HFONT {
 }
 
 fn create_controls() {
+    if embedded() {
+        return create_embedded();
+    }
     const L: i32 = 16;
     const W: i32 = 428;
     let none = WINDOW_EX_STYLE(0);
@@ -444,34 +685,11 @@ fn send_feedback() {
     }
 }
 
-fn copy_to_clipboard(hwnd: HWND, text: &str) -> bool {
-    let wide: Vec<u16> = text.replace('\n', "\r\n").encode_utf16().chain(std::iter::once(0)).collect();
-    unsafe {
-        if OpenClipboard(Some(hwnd)).is_err() {
-            return false;
-        }
-        let _ = EmptyClipboard();
-        let mut ok = false;
-        if let Ok(mem) = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2) {
-            let p = GlobalLock(mem) as *mut u16;
-            if !p.is_null() {
-                std::ptr::copy_nonoverlapping(wide.as_ptr(), p, wide.len());
-                let _ = GlobalUnlock(mem);
-                ok = SetClipboardData(CF_UNICODETEXT, Some(HANDLE(mem.0))).is_ok();
-            }
-            if !ok {
-                let _ = GlobalFree(Some(mem));
-            }
-        }
-        let _ = CloseClipboard();
-        ok
-    }
-}
 
 /// Light or dark, following the Windows app theme: title bar, background, text, edit boxes, lists,
 /// buttons and scroll bars. Called at start and whenever the theme changes.
 fn apply_theme(h: HWND) {
-    let dark = !crate::ui::apps_are_light();
+    let dark = skin().map_or_else(|| !crate::ui::apps_are_light(), |k| k.dark);
     unsafe {
         let v: i32 = dark as i32;
         let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(20), &v as *const i32 as *const c_void, 4);
@@ -484,8 +702,8 @@ fn apply_theme(h: HWND) {
                     let _ = DeleteObject(HGDIOBJ(b.0));
                 }
             }
-            s.bg = CreateSolidBrush(COLORREF(if dark { DARK_BG } else { GetSysColor(COLOR_WINDOW) }));
-            s.ctl = CreateSolidBrush(COLORREF(if dark { DARK_CTL } else { GetSysColor(COLOR_WINDOW) }));
+            s.bg = CreateSolidBrush(COLORREF(skin().map_or(if dark { DARK_BG } else { GetSysColor(COLOR_WINDOW) }, |k| k.bg)));
+            s.ctl = CreateSolidBrush(COLORREF(skin().map_or(if dark { DARK_CTL } else { GetSysColor(COLOR_WINDOW) }, |k| k.field)));
         });
         // Every control: dark or normal visual style.
         let mut c = GetWindow(h, GW_CHILD).unwrap_or_default();
@@ -501,11 +719,68 @@ fn apply_theme(h: HWND) {
             if class != "static" {
                 let _ = SetWindowTheme(c, theme, PCWSTR::null());
             }
+            // The lists lie in a rounded box of the page's own: they are drawn flat, without the
+            // frame Windows gives them.
+            if class == "combobox" && skin().is_some() {
+                let _ = windows::Win32::UI::Shell::SetWindowSubclass(c, Some(flat_combo), 1, 0);
+            }
             let _ = InvalidateRect(Some(c), None, true);
             c = GetWindow(c, GW_HWNDNEXT).unwrap_or_default();
         }
         let _ = InvalidateRect(Some(h), None, true);
     }
+}
+
+/// A closed list of the embedded form: its text and an arrow on the field's own colour.
+unsafe extern "system" fn flat_combo(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    use windows::Win32::Graphics::Gdi as gdi;
+    const WM_NCPAINT: u32 = 0x85;
+    const WM_PAINT: u32 = 0xF;
+    let Some(k) = skin().filter(|_| msg == WM_PAINT || msg == WM_NCPAINT) else {
+        let done = unsafe { windows::Win32::UI::Shell::DefSubclassProc(h, msg, wp, lp) };
+        // Windows draws the closed list itself after some of these: drawn over again.
+        if matches!(msg, 0x7 | 0x8 | 0xA | 0x100 | 0x20A | 0x14E | 0x201 | 0x202) {
+            let _ = unsafe { InvalidateRect(Some(h), None, false) };
+        }
+        return done;
+    };
+    if msg == WM_NCPAINT {
+        return LRESULT(0);
+    }
+    unsafe {
+        let mut ps = gdi::PAINTSTRUCT::default();
+        let dc = gdi::BeginPaint(h, &mut ps);
+        let mut r = RECT::default();
+        let _ = windows::Win32::UI::WindowsAndMessaging::GetClientRect(h, &mut r);
+        let brush = gdi::CreateSolidBrush(COLORREF(k.field));
+        gdi::FillRect(dc, &r, brush);
+        let _ = gdi::DeleteObject(gdi::HGDIOBJ(brush.0));
+        let off = !windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(h).as_bool();
+        let font = send(h, 0x31, 0, 0); // WM_GETFONT
+        let old = (font != 0).then(|| gdi::SelectObject(dc, gdi::HGDIOBJ(font as *mut c_void)));
+        gdi::SetBkMode(dc, gdi::TRANSPARENT);
+        gdi::SetTextColor(dc, COLORREF(if off { k.dim } else { k.text }));
+        let mut buf = [0u16; 512];
+        let n = windows::Win32::UI::WindowsAndMessaging::GetWindowTextW(h, &mut buf).max(0) as usize;
+        let arrow = r.bottom - r.top;
+        let mut t = RECT { left: r.left + arrow / 4, right: r.right - arrow, ..r };
+        if n > 0 {
+            gdi::DrawTextW(dc, &mut buf[..n], &mut t, gdi::DT_SINGLELINE | gdi::DT_VCENTER | gdi::DT_END_ELLIPSIS | gdi::DT_NOPREFIX);
+        }
+        let pen = gdi::CreatePen(gdi::PS_SOLID, (arrow / 16).max(1), COLORREF(k.dim));
+        let was = gdi::SelectObject(dc, gdi::HGDIOBJ(pen.0));
+        let (x, y, d) = (r.right - arrow / 2, r.top + arrow / 2, (arrow / 7).max(3));
+        let _ = gdi::MoveToEx(dc, x - d, y - d / 2, None);
+        let _ = gdi::LineTo(dc, x, y + d / 2);
+        let _ = gdi::LineTo(dc, x + d + 1, y - d / 2 - 1);
+        gdi::SelectObject(dc, was);
+        let _ = gdi::DeleteObject(gdi::HGDIOBJ(pen.0));
+        if let Some(old) = old {
+            gdi::SelectObject(dc, old);
+        }
+        let _ = gdi::EndPaint(h, &ps);
+    }
+    LRESULT(0)
 }
 
 /// Text and background of a control (WM_CTLCOLOR*): `ctl` for edit boxes and lists.
@@ -531,7 +806,7 @@ extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         match msg {
             WM_CREATE => {
                 crate::window_results::open(h);
-                let dpi = GetDpiForWindow(h);
+                let dpi = if embedded() { EMBED_DPI.with(|d| d.get()) } else { GetDpiForWindow(h) };
                 STATE.with(|s| {
                     let mut s = s.borrow_mut();
                     s.wnd = h;
@@ -539,6 +814,9 @@ extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     s.font = make_font(s.dpi);
                 });
                 create_controls();
+                if embedded() {
+                    let _ = ShowWindow(item(IDC_CLOSE), SW_HIDE);
+                }
                 apply_theme(h);
                 crate::window_results::spawn(h, WM_CANDIDATES, report::scan);
                 LRESULT(0)
@@ -560,6 +838,8 @@ extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 let id = (wp.0 & 0xFFFF) as i32;
                 let code = ((wp.0 >> 16) & 0xFFFF) as u32;
                 match id {
+                    // Inside the settings, Esc does not take the form away.
+                    IDC_CLOSE if embedded() => {}
                     IDC_CLOSE => {
                         let _ = DestroyWindow(h);
                     }
@@ -573,7 +853,7 @@ extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                             // Requests go to the device-requests forum on Discord: the request is
                             // copied, the forum opened, and the user makes a post for the device.
                             let (title, body) = issue();
-                            let copied = copy_to_clipboard(h, &report::discord_message(&title, &body));
+                            let copied = crate::gui::copy_to_clipboard(h, &report::discord_message(&title, &body));
                             let r = ShellExecuteW(None, w!("open"), &HSTRING::from(report::REQUESTS_CHANNEL), None, None, SW_SHOWNORMAL);
                             let opened = r.0 as isize > 32;
                             set_text(
@@ -593,7 +873,7 @@ extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         let (title, body) = issue();
                         let sel = selected();
                         let all = STATE.with(|s| report::full_report(&s.borrow().cands, sel.as_ref(), &title, &body));
-                        let done = copy_to_clipboard(h, &all);
+                        let done = crate::gui::copy_to_clipboard(h, &all);
                         set_text(
                             IDC_STATUS,
                             &if done {
@@ -607,6 +887,28 @@ extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 }
                 LRESULT(0)
             }
+            WM_CTLCOLORSTATIC if embedded() => {
+                let k = skin().unwrap_or_default();
+                let c = HWND(lp.0 as *mut c_void);
+                // A disabled or read-only control asks here too.
+                let id = GetDlgCtrlID(c);
+                let field = matches!(id, IDC_DEVICE | IDC_MODEL | IDC_TYPE | IDC_NAME | IDC_NOTES);
+                let dc = HDC(wp.0 as *mut c_void);
+                SetTextColor(dc, COLORREF(if id == -1 || field { k.text } else { k.dim }));
+                SetBkColor(dc, COLORREF(if field { k.field } else { k.bg }));
+                LRESULT(STATE.with(|s| if field { s.borrow().ctl } else { s.borrow().bg }).0 as isize)
+            }
+            WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX if embedded() => {
+                let k = skin().unwrap_or_default();
+                let dc = HDC(wp.0 as *mut c_void);
+                SetTextColor(dc, COLORREF(k.text));
+                SetBkColor(dc, COLORREF(k.field));
+                LRESULT(STATE.with(|s| s.borrow().ctl).0 as isize)
+            }
+            WM_DRAWITEM if embedded() => {
+                draw_item(&*(lp.0 as *const windows::Win32::UI::Controls::DRAWITEMSTRUCT), skin().unwrap_or_default());
+                LRESULT(1)
+            }
             WM_CTLCOLORSTATIC => {
                 // The read-only preview is an edit box: same background as the other fields.
                 let field = HWND(lp.0 as *mut c_void) == item(IDC_PREVIEW);
@@ -619,6 +921,9 @@ extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 let _ = GetClientRect(h, &mut rc);
                 let bg = STATE.with(|s| s.borrow().bg);
                 FillRect(HDC(wp.0 as *mut c_void), &rc, if bg.is_invalid() { GetSysColorBrush(COLOR_BTNFACE) } else { bg });
+                if let Some(k) = skin() {
+                    paint_fields(h, HDC(wp.0 as *mut c_void), k);
+                }
                 LRESULT(1)
             }
             WM_DESTROY => {

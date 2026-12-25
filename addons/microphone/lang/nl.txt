@@ -1,0 +1,13 @@
+@decimal = ,
+Microphone = Microfoon
+Mute or unmute = Dempen of aanzetten
+Microphone to mute = Microfoon om te dempen
+Windows default = Windows-standaard
+Show with the devices = Tonen bij de apparaten
+Volume: hold the key and scroll over the microphone = Volume: houd de toets vast en scrol over de microfoon
+Microphone on = Microfoon aan
+Muted = Gedempt
+Click to mute or unmute = Klik om te dempen of dempen op te heffen
+No microphone selected = Geen microfoon geselecteerd
+unplugged = losgekoppeld
+Your microphone on the taskbar: a click mutes and unmutes it = Je microfoon op de taakbalk: een klik dempt hem en zet hem weer aan

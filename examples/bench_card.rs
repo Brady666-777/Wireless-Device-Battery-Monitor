@@ -202,8 +202,8 @@ fn main() {
         std::hint::black_box(old::compose_card(W, H, 0, W, 12, bg, border, &[(&a, W, 1.0, r)]));
     });
 
-    let ca = Rc::new(CardContent { sig: 1, key: "a".into(), w: W, h: H, px: a.clone(), half: Default::default(), dpi_hits: Vec::new() });
-    let cb = Rc::new(CardContent { sig: 2, key: "b".into(), w: W, h: H, px: b.clone(), half: Default::default(), dpi_hits: Vec::new() });
+    let ca = Rc::new(CardContent { sig: 1, key: "a".into(), w: W, h: H, px: a.clone(), half: Default::default(), dpi_hits: Vec::new(), chart: None, noise: None });
+    let cb = Rc::new(CardContent { sig: 2, key: "b".into(), w: W, h: H, px: b.clone(), half: Default::default(), dpi_hits: Vec::new(), chart: None, noise: None });
     let mut dst = vec![0u32; ((W + 60) * H) as usize];
     let mut scratch = BlurScratch::default();
     let stride = (W + 60) as usize;

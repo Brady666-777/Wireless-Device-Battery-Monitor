@@ -87,6 +87,7 @@ pub fn poll(ctx: &mut PollContext) {
         }
         let colls = ctx.find(VID, pid, |c| c.page() == 0xFF00 && c.usage() == 0x0001 && c.feat_len() as usize == LEN);
         let Some(d) = colls.first().and_then(HidDev::open_feature_only) else { continue };
+        let Some(_guard) = super::openmouse::bytech::lock((VID, pid)) else { continue };
         let base = DeviceStatus {
             key: format!("eweadn:{}", hex4(pid).to_lowercase()),
             name: name.into(),
@@ -98,7 +99,7 @@ pub fn poll(ctx: &mut PollContext) {
         };
         // A receiver that says no mouse is linked: asleep or switched off.
         let linked = if cable || seq != 0 { Some(1) } else { query(&d, 0x47, 0x00, seq) };
-        let s = match linked {
+        let mut s = match linked {
             None => continue, // not this protocol, or no answer
             Some(1) => match query(&d, 0x4F, 0x81, seq).and_then(battery) {
                 Some((percent, charging)) => DeviceStatus { percent, charging, ..base },
@@ -106,6 +107,9 @@ pub fn poll(ctx: &mut PollContext) {
             },
             Some(_) => DeviceStatus { connected: false, ..base },
         };
+        // Full startup/periodic reads and quick wake-ups both pass here. Use the same
+        // live receiver and session lock, before the tray replaces the previous status.
+        super::openmouse::bytech::attach_s9(&mut s, d.coll(), &super::openmouse::RealHidIo(&d));
         ctx.add(s, VID, pid);
     }
 }
